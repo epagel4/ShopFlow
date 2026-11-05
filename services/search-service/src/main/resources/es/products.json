@@ -1,0 +1,16 @@
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {"type": "keyword"},
+      "sku": {"type": "keyword"},
+      "name": {"type": "text", "analyzer": "brazilian"},
+      "description": {"type": "text", "analyzer": "brazilian"},
+      "sellerId": {"type": "keyword"},
+      "categoryId": {"type": "keyword"},
+      "categoryName": {"type": "text", "analyzer": "brazilian", "fields": {"keyword": {"type": "keyword"}}},
+      "priceCents": {"type": "long"},
+      "status": {"type": "keyword"}
+    }
+  }
+}

@@ -1,0 +1,7 @@
+**/build
+**/.gradle
+**/bin
+.git
+.idea
+docs
+infra

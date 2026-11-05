@@ -1,0 +1,8 @@
+global:
+  scrape_interval: 15s
+
+# Os jobs dos serviços (actuator/prometheus) e o exportador de lag entram nas fases em que forem criados.
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

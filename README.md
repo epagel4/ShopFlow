@@ -1,0 +1,60 @@
+# ShopFlow
+
+Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, outbox com Debezium, CQRS, Avro com Schema Registry, Pact e OpenTelemetry.
+
+> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local) e **3** (catalog → search).
+
+## Documentação
+
+- [Event Storming](docs/event-storming.md)
+- [Context Map](docs/context-map.md)
+- ADRs:
+  - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
+  - [0002 — Outbox com CDC](docs/adr/0002-outbox-com-cdc.md)
+  - [0003 — Avro vs JSON](docs/adr/0003-avro-vs-json.md)
+
+## Estrutura
+
+| Módulo | Conteúdo |
+|---|---|
+| `contracts/avro` | Schemas Avro dos eventos (Published Language) |
+| `libs/kafka-support` | Auto-configuração compartilhada: `OutboxWriter`, retry + DLT, endpoint `/admin/dlt` |
+| `libs/test-support` | Containers de teste com as mesmas imagens e aliases do Compose |
+| `services/catalog-service` | [README](services/catalog-service/README.md), porta 8101 |
+| `services/search-service` | [README](services/search-service/README.md), porta 8107 |
+
+```bash
+./gradlew build    # compila, checa formatação (Spotless) e roda todos os testes (precisa de Docker)
+```
+
+Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não-root (uid 1001). Tamanho descomprimido: catalog ~155 MB, search ~141 MB.
+
+## Infra local
+
+```bash
+docker compose up -d --wait   # sobe tudo
+infra/smoke-test.sh           # sobe e verifica cada componente
+docker compose down -v        # derruba e apaga os volumes
+```
+
+Uso medido: ~2,6 GB de RAM só com a infra. Reserve pelo menos 8 GB para o Docker quando os serviços forem adicionados.
+
+Portas de host que colidem com outros projetos locais usam +10000. Dentro da rede do Compose, cada serviço usa a porta padrão (`kafka:29092`, `postgres-catalog:5432`, …).
+
+| Componente | Host | Observação |
+|---|---|---|
+| Kafka | `localhost:19092` | rede interna: `kafka:29092`; auto-create desligado |
+| Schema Registry | http://localhost:18081 | compatibilidade global BACKWARD |
+| Debezium Connect | http://localhost:8083 | converters String (chave) / ByteArray (valor) |
+| Postgres catalog / inventory / order / payment / notification | `15432` / `15433` / `15434` / `15435` / `15436` | user/senha `shopflow`; os 4 primeiros com `wal_level=logical` |
+| MongoDB | `localhost:27017` | read models do order-service |
+| Elasticsearch | http://localhost:9200 | single-node, sem segurança |
+| Redis | `localhost:16379` | carrinho e rate limit |
+| MailHog | SMTP `1025`, UI http://localhost:8025 | |
+| Jaeger | UI http://localhost:26686, OTLP `24317` (gRPC) / `24318` (HTTP) | |
+| Prometheus | http://localhost:19090 | |
+| Grafana | http://localhost:13000 | admin/admin; datasources Prometheus e Jaeger provisionados |
+| catalog-service | http://localhost:8101 | |
+| search-service | http://localhost:8107 | |
+
+Tópicos (criados por `infra/kafka/create-topics.sh`, 3 partições cada): `catalog.product`, `inventory.stock`, `order.order`, `payment.payment` e um `.DLT` para cada.

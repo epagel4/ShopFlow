@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "PriceChanged",
+  "namespace": "com.shopflow.contracts.catalog",
+  "doc": "Preço de um produto ativo mudou. Tópico catalog.product, chave = productId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "productId", "type": "string"},
+    {"name": "version", "type": "long"},
+    {"name": "oldPriceCents", "type": "long"},
+    {"name": "newPriceCents", "type": "long"},
+    {"name": "currency", "type": "string"}
+  ]
+}

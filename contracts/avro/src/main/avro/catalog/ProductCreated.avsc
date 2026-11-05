@@ -1,0 +1,20 @@
+{
+  "type": "record",
+  "name": "ProductCreated",
+  "namespace": "com.shopflow.contracts.catalog",
+  "doc": "Produto publicado por um vendedor. Tópico catalog.product, chave = productId.",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "UUID; chave de idempotência dos consumidores"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "productId", "type": "string"},
+    {"name": "version", "type": "long", "doc": "Versão do agregado; cresce a cada mudança"},
+    {"name": "sellerId", "type": "string"},
+    {"name": "sku", "type": "string"},
+    {"name": "name", "type": "string"},
+    {"name": "description", "type": ["null", "string"], "default": null},
+    {"name": "categoryId", "type": "string"},
+    {"name": "categoryName", "type": "string"},
+    {"name": "priceCents", "type": "long"},
+    {"name": "currency", "type": "string", "doc": "ISO 4217; nesta versão sempre BRL"}
+  ]
+}

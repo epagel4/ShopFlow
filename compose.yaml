@@ -1,0 +1,268 @@
+# ShopFlow — infraestrutura local.
+# Portas de host que colidem com outros projetos locais (instapay) usam +10000. Dentro da rede, tudo usa a porta padrão.
+name: shopflow
+
+x-postgres: &postgres
+  image: postgres:16.4-alpine
+  environment: &pg-env
+    POSTGRES_USER: shopflow
+    POSTGRES_PASSWORD: shopflow
+  # wal_level=logical: exigido pelo Debezium (pgoutput) nos serviços que publicam eventos via outbox
+  command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U shopflow -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+  mem_limit: 256m
+
+services:
+  # ---------- Mensageria ----------
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false" # tópicos são contrato: criados explicitamente em kafka-init
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
+    ports: ["19092:19092"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    mem_limit: 1g
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka: { condition: service_healthy }
+    volumes: ["./infra/kafka/create-topics.sh:/create-topics.sh:ro"]
+    entrypoint: ["/bin/bash", "/create-topics.sh"]
+    restart: "no"
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.7.1
+    depends_on:
+      kafka: { condition: service_healthy }
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:29092
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: backward
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xmx256m
+    ports: ["18081:8081"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8081/subjects > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+
+  debezium:
+    image: quay.io/debezium/connect:2.7.3.Final
+    depends_on:
+      kafka: { condition: service_healthy }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: shopflow-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      # O payload do outbox já é Avro serializado pelo serviço (wire format do Schema Registry);
+      # o Connect só repassa os bytes. Detalhes no ADR de outbox (Fase 5).
+      KEY_CONVERTER: org.apache.kafka.connect.storage.StringConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.converters.ByteArrayConverter
+      HEAP_OPTS: -Xmx512m -Xms256m
+    ports: ["8083:8083"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/connectors > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+    mem_limit: 768m
+
+  # ---------- Bancos (um por serviço) ----------
+  postgres-catalog:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: catalog }
+    ports: ["15432:5432"]
+    volumes: ["pg-catalog:/var/lib/postgresql/data"]
+
+  postgres-inventory:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: inventory }
+    ports: ["15433:5432"]
+    volumes: ["pg-inventory:/var/lib/postgresql/data"]
+
+  postgres-order:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: orders }
+    ports: ["15434:5432"]
+    volumes: ["pg-order:/var/lib/postgresql/data"]
+
+  postgres-payment:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: payment }
+    ports: ["15435:5432"]
+    volumes: ["pg-payment:/var/lib/postgresql/data"]
+
+  postgres-notification:
+    <<: *postgres
+    command: ["postgres"] # não publica eventos: sem replicação lógica
+    environment: { <<: *pg-env, POSTGRES_DB: notification }
+    ports: ["15436:5432"]
+    volumes: ["pg-notification:/var/lib/postgresql/data"]
+
+  mongo:
+    image: mongo:7.0.14
+    ports: ["27017:27017"]
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["9200:9200"]
+    volumes: ["es:/usr/share/elasticsearch/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=2s' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    mem_limit: 1536m # heap 512m + off-heap (Lucene/direct buffers) fica em ~1 GiB em uso real
+
+  redis:
+    image: redis:7.4-alpine
+    ports: ["16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  # ---------- E-mail ----------
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    platform: linux/amd64 # imagem só existe para amd64; roda emulada em Apple Silicon
+    ports: ["1025:1025", "8025:8025"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8025/api/v2/messages > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  # ---------- Observabilidade ----------
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "26686:16686" # UI
+      - "24317:4317"  # OTLP gRPC
+      - "24318:4318"  # OTLP HTTP
+    mem_limit: 512m
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    volumes: ["./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["19090:9090"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    depends_on: [prometheus, jaeger]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes: ["./infra/grafana/provisioning:/etc/grafana/provisioning:ro"]
+    ports: ["13000:3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  # ---------- Serviços ----------
+  catalog-service:
+    build: { context: ., dockerfile: services/catalog-service/Dockerfile }
+    depends_on:
+      postgres-catalog: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8101
+      DB_URL: jdbc:postgresql://postgres-catalog:5432/catalog
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    ports: ["8101:8101"]
+    healthcheck: &service-health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:$${SERVER_PORT}/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    mem_limit: 512m
+
+  search-service:
+    build: { context: ., dockerfile: services/search-service/Dockerfile }
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      ES_URL: http://elasticsearch:9200
+      SERVER_PORT: 8107
+    ports: ["8107:8107"]
+    healthcheck: *service-health
+    mem_limit: 512m
+
+  # Registra os conectores de outbox depois que cada serviço criou sua tabela (Flyway).
+  debezium-init:
+    image: curlimages/curl:8.10.1
+    depends_on:
+      debezium: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+    volumes: ["./infra/debezium:/connectors:ro"]
+    entrypoint: ["/bin/sh", "/connectors/register.sh"]
+    restart: "no"
+
+volumes:
+  pg-catalog:
+  pg-inventory:
+  pg-order:
+  pg-payment:
+  pg-notification:
+  mongo:
+  es:

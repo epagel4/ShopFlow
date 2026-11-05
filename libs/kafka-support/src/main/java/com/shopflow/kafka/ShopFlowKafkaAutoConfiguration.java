@@ -1,0 +1,64 @@
+package com.shopflow.kafka;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+
+/** Outbox para quem tem JDBC; retry + DLT + endpoint admin para quem consome (tem group-id). */
+@AutoConfiguration(
+    afterName = {
+      "org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
+      "org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration"
+    })
+public class ShopFlowKafkaAutoConfiguration {
+
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnClass(name = "org.springframework.jdbc.core.JdbcTemplate")
+  @ConditionalOnBean(type = "org.springframework.jdbc.core.JdbcTemplate")
+  static class OutboxConfiguration {
+    @Bean
+    OutboxWriter outboxWriter(JdbcTemplate jdbc, KafkaProperties kafka) {
+      return new OutboxWriter(jdbc, kafka.getProperties());
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnProperty("spring.kafka.consumer.group-id")
+  static class DeadLetterConfiguration {
+
+    @Bean
+    DeadLetterPublisher deadLetterPublisher(KafkaProperties kafka) {
+      return new DeadLetterPublisher(kafka);
+    }
+
+    @Bean
+    CommonErrorHandler kafkaErrorHandler(
+        DeadLetterPublisher publisher,
+        @Value("${shopflow.kafka.retry.attempts:3}") int attempts,
+        @Value("${shopflow.kafka.retry.initial-interval-ms:500}") long initialIntervalMs) {
+      var backOff = new ExponentialBackOffWithMaxRetries(attempts);
+      backOff.setInitialInterval(initialIntervalMs);
+      backOff.setMultiplier(2.0);
+      backOff.setMaxInterval(10_000);
+      // erros não-retentáveis (desserialização, conversão) vão direto ao DLT
+      return new DefaultErrorHandler(publisher.recoverer(), backOff);
+    }
+
+    @Bean
+    @ConditionalOnWebApplication
+    DeadLetterController deadLetterController(
+        DeadLetterPublisher publisher, KafkaProperties kafka) {
+      return new DeadLetterController(publisher, kafka);
+    }
+  }
+}

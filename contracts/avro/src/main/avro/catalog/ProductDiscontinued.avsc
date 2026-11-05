@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "ProductDiscontinued",
+  "namespace": "com.shopflow.contracts.catalog",
+  "doc": "Produto retirado de venda. Tópico catalog.product, chave = productId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "productId", "type": "string"},
+    {"name": "version", "type": "long"}
+  ]
+}
