@@ -2,13 +2,14 @@
 
 Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, outbox com Debezium, CQRS, Avro com Schema Registry, Pact e OpenTelemetry.
 
-> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search), **4** (cart e inventory com reservas expiráveis) e **5** (saga do pedido com order e payment).
+> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search), **4** (cart e inventory com reservas expiráveis) **5** (saga do pedido com order e payment) e **6** (resiliência, gateway e notificações).
 
 ## Documentação
 
 - [Event Storming](docs/event-storming.md)
 - [Context Map](docs/context-map.md)
 - [Saga do pedido](docs/saga.md): diagramas de sequência do caminho feliz e das compensações
+- [Resiliência](docs/resilience.md): Resilience4j, Toxiproxy e chaos test com invariantes
 - ADRs:
   - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
   - [0002 — Outbox com CDC](docs/adr/0002-outbox-com-cdc.md)
@@ -21,12 +22,14 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 |---|---|
 | `contracts/avro` | Schemas Avro dos eventos (Published Language) |
 | `libs/kafka-support` | Auto-configuração compartilhada: `OutboxWriter`, `ProcessedMessages` (deduplicação), retry + DLT, endpoint `/admin/dlt` |
-| `libs/test-support` | Containers de teste com as mesmas imagens e aliases do Compose, e `MutableClock` |
+| `libs/test-support` | Containers de teste com as mesmas imagens e aliases do Compose, Toxiproxy, `HttpStub`, `EventLog` e `MutableClock` |
+| `services/api-gateway` | [README](services/api-gateway/README.md), porta 8100 (entrada pública) |
 | `services/catalog-service` | [README](services/catalog-service/README.md), porta 8101 |
 | `services/inventory-service` | [README](services/inventory-service/README.md), porta 8102 |
 | `services/cart-service` | [README](services/cart-service/README.md), porta 8103 |
 | `services/order-service` | [README](services/order-service/README.md), porta 8104 |
 | `services/payment-service` | [README](services/payment-service/README.md), porta 8105 |
+| `services/notification-service` | [README](services/notification-service/README.md), porta 8106 |
 | `services/search-service` | [README](services/search-service/README.md), porta 8107 |
 
 ```bash
@@ -35,13 +38,14 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 
 Os testes de integração sobem seus próprios containers (Testcontainers). Com 8 GB para o Docker, rode a build com o Compose parado (`docker compose stop`): com o ecossistema inteiro de pé (~4,3 GB), o Elasticsearch dos testes estoura o tempo de inicialização.
 
-Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não-root (uid 1001). Tamanho descomprimido: catalog ~155 MB, search ~141 MB.
+Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não-root (uid 1001). Tamanho descomprimido de 117 MB (gateway) a 160 MB (order).
 
 ## Infra local
 
 ```bash
 docker compose up -d          # sobe tudo (sem --wait: ele trata a saída dos *-init como falha)
-infra/smoke-test.sh           # sobe e verifica cada componente
+infra/smoke-test.sh           # sobe e verifica cada componente e os fluxos ponta a ponta
+python3 infra/chaos_test.py   # derruba um serviço por vez e verifica que nenhum pedido fica inconsistente
 docker compose down -v        # derruba e apaga os volumes
 ```
 
@@ -62,11 +66,13 @@ Portas de host que colidem com outros projetos locais usam +10000. Dentro da red
 | Jaeger | UI http://localhost:26686, OTLP `24317` (gRPC) / `24318` (HTTP) | |
 | Prometheus | http://localhost:19090 | |
 | Grafana | http://localhost:13000 | admin/admin; datasources Prometheus e Jaeger provisionados |
+| **api-gateway** | http://localhost:8100 | entrada pública: `/api/**` |
 | catalog-service | http://localhost:8101 | |
 | inventory-service | http://localhost:8102 | |
 | cart-service | http://localhost:8103 | |
 | order-service | http://localhost:8104 | `POST /orders` e `/admin/**` são internos |
 | payment-service | http://localhost:8105 | `PAYMENT_DECLINE_RATE` / `PAYMENT_ERROR_RATE` no ambiente |
+| notification-service | http://localhost:8106 | e-mails em http://localhost:8025 |
 | search-service | http://localhost:8107 | |
 
 Tópicos (criados por `infra/kafka/create-topics.sh`, 3 partições cada): `catalog.product`, `inventory.stock`, `order.order`, `payment.payment` e um `.DLT` para cada.

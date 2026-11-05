@@ -4,6 +4,8 @@ spotless = "8.10.4"
 avro-plugin = "1.9.1"
 avro = "1.11.4"
 confluent = "7.7.1"
+resilience4j = "2.3.0"
+spring-cloud = "2025.0.0"
 
 [libraries]
 # Gradle plugins consumidos pelos convention plugins de build-logic
@@ -13,3 +15,5 @@ avro-gradle-plugin = { module = "com.github.davidmc24.gradle.plugin:gradle-avro-
 
 avro = { module = "org.apache.avro:avro", version.ref = "avro" }
 kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluent" }
+resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot3", version.ref = "resilience4j" }
+spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }

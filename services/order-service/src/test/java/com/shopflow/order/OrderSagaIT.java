@@ -52,7 +52,9 @@ import org.testcontainers.lifecycle.Startables;
  * Saga do ponto de vista do order-service: os eventos de inventory e payment são injetados no Kafka
  * e verificamos estado e eventos publicados via outbox + Debezium.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = "order.reconciliation.enabled=false")
 class OrderSagaIT {
 
   static final KafkaContainer KAFKA = Containers.kafka();

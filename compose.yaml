@@ -293,6 +293,7 @@ services:
       KAFKA_BOOTSTRAP: kafka:29092
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
       INVENTORY_URL: http://inventory-service:8102
+      PAYMENT_URL: http://payment-service:8105
     ports: ["8104:8104"]
     healthcheck: *service-health
     mem_limit: 512m
@@ -314,6 +315,47 @@ services:
     ports: ["8105:8105"]
     healthcheck: *service-health
     mem_limit: 512m
+
+  notification-service:
+    build: { context: ., dockerfile: services/notification-service/Dockerfile }
+    depends_on:
+      postgres-notification: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      mailhog: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8106
+      DB_URL: jdbc:postgresql://postgres-notification:5432/notification
+      KAFKA_BOOTSTRAP: kafka:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+    ports: ["8106:8106"]
+    healthcheck: *service-health
+    mem_limit: 512m
+
+  # Única porta pública na arquitetura-alvo; as portas 81xx dos serviços ficam expostas só para dev/testes.
+  api-gateway:
+    build: { context: ., dockerfile: services/api-gateway/Dockerfile }
+    depends_on:
+      redis: { condition: service_healthy }
+      catalog-service: { condition: service_healthy }
+      cart-service: { condition: service_healthy }
+      order-service: { condition: service_healthy }
+      search-service: { condition: service_healthy }
+    environment:
+      SERVER_PORT: 8100
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CATALOG_URL: http://catalog-service:8101
+      INVENTORY_URL: http://inventory-service:8102
+      CART_URL: http://cart-service:8103
+      ORDER_URL: http://order-service:8104
+      PAYMENT_URL: http://payment-service:8105
+      SEARCH_URL: http://search-service:8107
+    ports: ["8100:8100"]
+    healthcheck: *service-health
+    mem_limit: 384m
 
   # Registra os conectores de outbox depois que cada serviço criou sua tabela (Flyway).
   debezium-init:

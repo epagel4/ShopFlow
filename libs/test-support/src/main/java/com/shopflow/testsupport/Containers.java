@@ -1,5 +1,7 @@
 package com.shopflow.testsupport;
 
+import eu.rekawek.toxiproxy.Proxy;
+import eu.rekawek.toxiproxy.ToxiproxyClient;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -10,6 +12,7 @@ import java.time.Duration;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.ToxiproxyContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.kafka.KafkaContainer;
@@ -86,6 +89,30 @@ public final class Containers {
         .withNetwork(NETWORK)
         .withNetworkAliases("redis")
         .withExposedPorts(6379);
+  }
+
+  /** SMTP em 1025, API HTTP em 8025. Imagem só amd64: roda emulada em Apple Silicon. */
+  public static GenericContainer<?> mailhog() {
+    return new GenericContainer<>("mailhog/mailhog:v1.0.1")
+        .withNetwork(NETWORK)
+        .withExposedPorts(1025, 8025)
+        .waitingFor(Wait.forHttp("/api/v2/messages").forPort(8025));
+  }
+
+  public static ToxiproxyContainer toxiproxy() {
+    return new ToxiproxyContainer("ghcr.io/shopify/toxiproxy:2.9.0").withNetwork(NETWORK);
+  }
+
+  /**
+   * Proxy do Toxiproxy até uma porta da máquina de teste (ex.: um {@link HttpStub}). Exige {@code
+   * org.testcontainers.Testcontainers.exposeHostPorts(hostPort)} antes de subir o toxiproxy. O
+   * serviço testado aponta para {@code http://<toxiproxy host>:<mapped listenPort>}.
+   */
+  public static Proxy proxyToHost(
+      ToxiproxyContainer toxiproxy, String name, int listenPort, int hostPort) throws IOException {
+    var client = new ToxiproxyClient(toxiproxy.getHost(), toxiproxy.getControlPort());
+    return client.createProxy(
+        name, "0.0.0.0:" + listenPort, "host.testcontainers.internal:" + hostPort);
   }
 
   public static String httpUrl(GenericContainer<?> container, int port) {

@@ -23,9 +23,13 @@ Preço e disponibilidade só mudam pelo script Lua [`apply-if-newer.lua`](src/ma
 - o recálculo nunca sobrescreve a quantidade, que fica num campo separado;
 - entradas de índice de carrinhos expirados são limpas na primeira vez que o script não encontra a linha.
 
-## Chamada ao catálogo
+## Chamadas síncronas
 
-Usa `RestClient` com timeout de conexão de 1 s e de leitura de 2 s. Falha ou lentidão viram 503, e o carrinho existente não é afetado. Circuit breaker, retry com jitter e bulkhead entram na Fase 6 (Resilience4j).
+`CatalogClient` (preço ao adicionar item) e `OrderClient` (checkout) usam retry com backoff exponencial e jitter, circuit breaker, bulkhead e timeout. Falha ou lentidão viram 503, rápido quando o circuito está aberto, e a leitura do carrinho não é afetada. O retry do checkout é seguro porque a `Idempotency-Key` vai igual em todas as tentativas. Ver [docs/resilience.md](../../docs/resilience.md).
+
+## Checkout
+
+`POST /cart/checkout` (com `X-Customer-Id` e, opcionalmente, `Idempotency-Key`) cria o pedido só com os itens disponíveis e responde 201 com `{id, status, totalCents}`. As outras respostas são 422 (carrinho vazio), 409 (sem estoque) e 503. Os itens saem do carrinho quando chega o `OrderCreated`; itens adicionados depois do checkout continuam lá.
 
 ## Testes
 
@@ -39,4 +43,7 @@ Usa `RestClient` com timeout de conexão de 1 s e de leitura de 2 s. Falha ou le
 - duplicata e versão antiga são ignoradas, e a quantidade é preservada;
 - produto descontinuado continua visível, mas sai do total;
 - respostas 404, 422 e 400;
-- catálogo com erro ou acima do timeout resulta em 503 sem perder o carrinho.
+- catálogo com erro ou acima do timeout resulta em 503 sem perder o carrinho;
+- checkout com itens disponíveis e remoção ao consumir `OrderCreated`.
+
+`CartResilienceIT` (Toxiproxy): catálogo fora (falha rápida, leitura preservada, recuperação), catálogo lento cortado pelo timeout e checkout que retenta com a mesma `Idempotency-Key`.

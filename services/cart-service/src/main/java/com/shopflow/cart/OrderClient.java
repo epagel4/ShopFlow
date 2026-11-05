@@ -1,5 +1,8 @@
 package com.shopflow.cart;
 
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
@@ -15,11 +18,9 @@ import org.springframework.web.client.RestClientException;
 /**
  * Checkout síncrono cart → order (decisão #5). O POST /orders é interno; os preços enviados vêm do
  * carrinho, que os obteve do catálogo.
- *
- * <p>shortcut: só timeouts; Resilience4j entra na Fase 6.
  */
 @Component
-class OrderClient {
+public class OrderClient {
 
   record PlaceItem(UUID productId, String name, int quantity, long unitPriceCents) {}
 
@@ -46,7 +47,11 @@ class OrderClient {
     this.http = builder.baseUrl(orderUrl).requestFactory(factory).build();
   }
 
-  Placed place(UUID customer, String idempotencyKey, List<PlaceItem> items) {
+  /** Retry é seguro: a Idempotency-Key faz o order devolver o mesmo pedido. */
+  @Retry(name = "order")
+  @CircuitBreaker(name = "order")
+  @Bulkhead(name = "order")
+  public Placed place(UUID customer, String idempotencyKey, List<PlaceItem> items) {
     try {
       return http.post()
           .uri("/orders")

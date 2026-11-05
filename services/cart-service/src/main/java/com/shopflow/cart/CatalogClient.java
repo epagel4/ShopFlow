@@ -1,5 +1,8 @@
 package com.shopflow.cart;
 
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
@@ -14,11 +17,12 @@ import org.springframework.web.client.RestClientException;
 /**
  * Consulta síncrona do preço atual ao adicionar item (decisão #6 do Event Storming).
  *
- * <p>shortcut: só timeouts por enquanto; circuit breaker, retry com jitter e bulkhead entram na
- * Fase 6 (Resilience4j), junto com os testes de falha.
+ * <p>Retry (backoff exponencial + jitter) → CircuitBreaker → Bulkhead → timeout HTTP. Sem fallback:
+ * sem o preço atual não há como adicionar o item, então o carrinho responde 503 rápido (circuito
+ * aberto) em vez de pendurar a requisição.
  */
 @Component
-class CatalogClient {
+public class CatalogClient {
 
   record ProductInfo(UUID id, String name, long priceCents, String status, long version) {
     boolean active() {
@@ -41,7 +45,10 @@ class CatalogClient {
     this.http = builder.baseUrl(catalogUrl).requestFactory(factory).build();
   }
 
-  Optional<ProductInfo> find(UUID productId) {
+  @Retry(name = "catalog")
+  @CircuitBreaker(name = "catalog")
+  @Bulkhead(name = "catalog")
+  public Optional<ProductInfo> find(UUID productId) {
     try {
       return Optional.ofNullable(
           http.get().uri("/products/{id}", productId).retrieve().body(ProductInfo.class));

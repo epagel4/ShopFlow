@@ -33,9 +33,12 @@ CANCELLED + PaymentCompleted atrasado ──▶ RefundRequested
 
 `POST /orders` aceita os preços enviados pelo chamador. Por isso ele **não pode ser exposto pelo gateway**: os preços vêm do carrinho, que os obtém do catálogo. `/admin/**` também fica fora do gateway.
 
-## Pré-checagem de disponibilidade
+## Chamadas síncronas e reconciliação
 
-`GET /availability` no inventory (timeout de 1 s para conexão e 2 s para leitura). Falta de estoque informada pelo inventory resulta em 409 síncrono. Inventory fora do ar faz o pedido ser aceito, e a reserva assíncrona decide (degradação graciosa). Resilience4j entra na Fase 6.
+- **Pré-checagem** (`GET /availability` no inventory): retry com backoff exponencial e jitter, circuit breaker, bulkhead e timeout de 1 s. Se o inventory informa que falta estoque, a resposta é 409 síncrono. Qualquer falha cai no fallback, que aceita o pedido e deixa a reserva assíncrona decidir.
+- **Reconciliação** (política P16): um job consulta `GET /payments/{orderId}` para pedidos parados em RESERVED há mais de 2 min. O resultado é aplicado como evento, com `eventId` determinístico, então a aplicação é idempotente. Se o payment estiver fora, o job tenta no próximo ciclo.
+
+Detalhes e provas em [docs/resilience.md](../../docs/resilience.md).
 
 ## Testes
 
@@ -54,3 +57,4 @@ CANCELLED + PaymentCompleted atrasado ──▶ RefundRequested
   - cancelamento pelo cliente após pagamento;
   - pré-checagem com inventory fora do ar;
   - `Idempotency-Key`.
+- `OrderResilienceIT` (Toxiproxy): inventory lento ou fora do ar, bulkhead estourado e reconciliação com payment fora e depois de volta.

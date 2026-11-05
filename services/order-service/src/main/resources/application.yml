@@ -31,9 +31,57 @@ spring:
 
 order:
   inventory-url: ${INVENTORY_URL:http://localhost:8102}
+  inventory-timeout: PT1S # pré-checagem é otimização: timeout curto
+  payment-url: ${PAYMENT_URL:http://localhost:8105}
+  reconciliation:
+    stuck-after: PT2M
+    interval: PT30S
+
+# Retry (backoff exponencial + jitter) → CircuitBreaker → Bulkhead → chamada com timeout HTTP
+resilience4j:
+  retry:
+    configs:
+      default:
+        max-attempts: 2
+        wait-duration: 100ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
+        randomized-wait-factor: 0.5
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+    instances:
+      inventory: { base-config: default }
+      payment: { base-config: default }
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 800ms
+        slow-call-rate-threshold: 80
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - org.springframework.web.client.HttpClientErrorException
+    instances:
+      inventory: { base-config: default }
+      payment: { base-config: default }
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 20
+        max-wait-duration: 20ms
+    instances:
+      inventory: { base-config: default }
+      payment: { base-config: default }
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,info,prometheus,circuitbreakers

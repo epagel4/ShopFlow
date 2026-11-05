@@ -161,6 +161,17 @@ check "compensação liberou o estoque" test -n "$released"
 broke=$(python3 -c 'import uuid; print(uuid.uuid4())')
 curl -fs -X PUT -H 'Content-Type: application/json' -H "X-Customer-Id: $broke" \
   "localhost:8103/cart/items/$declined_product" -d '{"quantity":4}' >/dev/null
+echo "Gateway e notificação"
+check "gateway roteia busca" bash -c "curl -fs 'localhost:8100/api/search?q=chaleira' | grep -q '\"items\"'"
+check "gateway agrega pedido + pagamento" bash -c \
+  "curl -fs -H 'X-Customer-Id: $customer' localhost:8100/api/orders/$happy/summary | grep -q '\"status\":\"COMPLETED\"'"
+check "gateway não expõe POST /orders" bash -c \
+  "test \$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8100/api/orders) = 404"
+check "gateway recusa travessia de caminho" bash -c \
+  "test \$(curl -s -o /dev/null -w '%{http_code}' --path-as-is 'localhost:8100/api/stock/../availability?productIds=x') = 400"
+check "e-mails do pedido feliz no MailHog" bash -c \
+  "curl -fs 'localhost:8025/api/v2/search?kind=to&query=$customer@clientes.shopflow.dev' | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)[\"total\"] >= 3 else 1)'"
+
 check "checkout sem estoque → 409" bash -c \
   "test \$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Customer-Id: $broke' localhost:8103/cart/checkout) = 409"
 

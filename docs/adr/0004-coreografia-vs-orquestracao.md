@@ -28,7 +28,7 @@ O fluxo de pedido cruza três contextos core: order, inventory e payment. As com
 
 - **O fluxo não está em um único lugar.** Mitigações: a máquina de estados tem uma matriz de transições testada exaustivamente (`OrderStateMachineTest`), os diagramas de sequência ficam versionados e o trace distribuído vem na Fase 9.
 - **Ciclos de eventos são possíveis** (order ↔ inventory ↔ payment). Mitigação: cada transição só acontece a partir de um estado específico, e eventos fora de hora são no-op.
-- **Timeouts são distribuídos.** Não há um coordenador com timer; quem expira é a reserva do inventory (TTL), e o order reage. Uma reconciliação por consulta (`GET /payments/{orderId}`) fica para a Fase 6.
+- **Timeouts são distribuídos.** Não há um coordenador com timer; quem expira é a reserva do inventory (TTL), e o order reage. Uma reconciliação por consulta (`GET /payments/{orderId}`) encurta atrasos de eventos de pagamento ([resiliência](../resilience.md)).
 
 ## Quando mudar para orquestração
 

@@ -102,6 +102,22 @@ public class OrderService {
     return applied;
   }
 
+  /**
+   * Aplica o status consultado no payment como se fosse o evento. O eventId é determinístico por
+   * (pedido, status): reconciliar duas vezes é no-op, e o evento real que chegar depois cai na
+   * máquina de estados como transição já feita.
+   */
+  public boolean reconcile(UUID orderId, String paymentStatus) {
+    String eventId =
+        UUID.nameUUIDFromBytes(("reconcile:" + orderId + ":" + paymentStatus).getBytes())
+            .toString();
+    return switch (paymentStatus) {
+      case "COMPLETED" -> react(orderId, eventId, Order::onPaymentCompleted);
+      case "FAILED" -> react(orderId, eventId, Order::onPaymentFailed);
+      default -> false; // PENDING: ainda em andamento
+    };
+  }
+
   public Order cancel(UUID customerId, UUID orderId) {
     var order = owned(customerId, orders.lock(orderId).orElse(null), orderId);
     order.cancelByCustomer(clock.instant());

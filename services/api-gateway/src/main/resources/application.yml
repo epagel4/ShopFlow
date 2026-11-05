@@ -1,0 +1,28 @@
+server:
+  port: 8100
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:16379}
+
+gateway:
+  services:
+    catalog: ${CATALOG_URL:http://localhost:8101}
+    inventory: ${INVENTORY_URL:http://localhost:8102}
+    cart: ${CART_URL:http://localhost:8103}
+    order: ${ORDER_URL:http://localhost:8104}
+    payment: ${PAYMENT_URL:http://localhost:8105}
+    search: ${SEARCH_URL:http://localhost:8107}
+  rate-limit:
+    replenish-per-second: ${RATE_LIMIT_REPLENISH:20}
+    burst: ${RATE_LIMIT_BURST:40}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

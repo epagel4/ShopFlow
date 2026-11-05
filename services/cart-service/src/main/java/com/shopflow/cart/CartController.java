@@ -94,7 +94,11 @@ class CartController {
     return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
   }
 
-  @ExceptionHandler(CatalogClient.CatalogUnavailableException.class)
+  @ExceptionHandler({
+    CatalogClient.CatalogUnavailableException.class,
+    io.github.resilience4j.circuitbreaker.CallNotPermittedException.class,
+    io.github.resilience4j.bulkhead.BulkheadFullException.class
+  })
   ProblemDetail catalogDown(RuntimeException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
   }

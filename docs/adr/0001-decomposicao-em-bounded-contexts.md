@@ -52,7 +52,7 @@ Escolhas que delimitam as fronteiras (detalhe nos hot spots do Event Storming):
 ## Consequências
 
 **Positivas**
-- Cada contexto escala, falha e é implantado de forma isolada; as falhas injetadas da Fase 6 têm fronteiras claras.
+- Cada contexto escala, falha e é implantado de forma isolada; as falhas injetadas pelo [chaos test](../resilience.md) têm fronteiras claras.
 - A saga cruza três contextos core e exercita as compensações reais (liberar estoque, estornar, cancelar).
 - Banco por serviço impede integração via banco: toda integração passa por eventos Avro ou HTTP com contrato.
 

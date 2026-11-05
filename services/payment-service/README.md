@@ -31,7 +31,7 @@ Limitação: os resultados do gateway ficam em memória e se perdem num restart 
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| GET | `/payments/{orderId}` | `{paymentId, status, amountCents, failureReason}` ou 404. Usado pela reconciliação (Fase 6) e pelo contrato Pact (Fase 7). |
+| GET | `/payments/{orderId}` | `{paymentId, status, amountCents, failureReason}` ou 404. Usado pela reconciliação do order-service, pela agregação do gateway e pelo contrato Pact (Fase 7). |
 | GET/POST | `/admin/dlt/...` | Inspeção e replay de DLT |
 
 ## Testes

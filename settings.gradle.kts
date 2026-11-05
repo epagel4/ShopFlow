@@ -13,10 +13,12 @@ include(
     "contracts:avro",
     "libs:kafka-support",
     "libs:test-support",
+    "services:api-gateway",
     "services:catalog-service",
     "services:inventory-service",
     "services:cart-service",
     "services:order-service",
     "services:payment-service",
+    "services:notification-service",
     "services:search-service",
 )
