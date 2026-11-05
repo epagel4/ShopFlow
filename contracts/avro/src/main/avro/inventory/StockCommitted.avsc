@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "StockCommitted",
+  "namespace": "com.shopflow.contracts.inventory",
+  "doc": "Reserva convertida em baixa do estoque físico (pedido pago). Tópico inventory.stock, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"}
+  ]
+}

@@ -2,7 +2,7 @@
 
 Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, outbox com Debezium, CQRS, Avro com Schema Registry, Pact e OpenTelemetry.
 
-> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local) e **3** (catalog → search).
+> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search) e **4** (cart e inventory com reservas expiráveis).
 
 ## Documentação
 
@@ -18,9 +18,11 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 | Módulo | Conteúdo |
 |---|---|
 | `contracts/avro` | Schemas Avro dos eventos (Published Language) |
-| `libs/kafka-support` | Auto-configuração compartilhada: `OutboxWriter`, retry + DLT, endpoint `/admin/dlt` |
-| `libs/test-support` | Containers de teste com as mesmas imagens e aliases do Compose |
+| `libs/kafka-support` | Auto-configuração compartilhada: `OutboxWriter`, `ProcessedMessages` (deduplicação), retry + DLT, endpoint `/admin/dlt` |
+| `libs/test-support` | Containers de teste com as mesmas imagens e aliases do Compose, e `MutableClock` |
 | `services/catalog-service` | [README](services/catalog-service/README.md), porta 8101 |
+| `services/inventory-service` | [README](services/inventory-service/README.md), porta 8102 |
+| `services/cart-service` | [README](services/cart-service/README.md), porta 8103 |
 | `services/search-service` | [README](services/search-service/README.md), porta 8107 |
 
 ```bash
@@ -32,12 +34,12 @@ Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não
 ## Infra local
 
 ```bash
-docker compose up -d --wait   # sobe tudo
+docker compose up -d          # sobe tudo (sem --wait: ele trata a saída dos *-init como falha)
 infra/smoke-test.sh           # sobe e verifica cada componente
 docker compose down -v        # derruba e apaga os volumes
 ```
 
-Uso medido: ~2,6 GB de RAM só com a infra. Reserve pelo menos 8 GB para o Docker quando os serviços forem adicionados.
+Uso medido: ~2,6 GB de RAM só com a infra. Reserve pelo menos 8 GB de RAM e ~40 GB de disco para o Docker (só as imagens de Schema Registry, Debezium e Elasticsearch passam de 8 GB).
 
 Portas de host que colidem com outros projetos locais usam +10000. Dentro da rede do Compose, cada serviço usa a porta padrão (`kafka:29092`, `postgres-catalog:5432`, …).
 
@@ -55,6 +57,8 @@ Portas de host que colidem com outros projetos locais usam +10000. Dentro da red
 | Prometheus | http://localhost:19090 | |
 | Grafana | http://localhost:13000 | admin/admin; datasources Prometheus e Jaeger provisionados |
 | catalog-service | http://localhost:8101 | |
+| inventory-service | http://localhost:8102 | |
+| cart-service | http://localhost:8103 | |
 | search-service | http://localhost:8107 | |
 
 Tópicos (criados por `infra/kafka/create-topics.sh`, 3 partições cada): `catalog.product`, `inventory.stock`, `order.order`, `payment.payment` e um `.DLT` para cada.

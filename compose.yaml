@@ -248,12 +248,45 @@ services:
     healthcheck: *service-health
     mem_limit: 512m
 
+  inventory-service:
+    build: { context: ., dockerfile: services/inventory-service/Dockerfile }
+    depends_on:
+      postgres-inventory: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+    environment:
+      SERVER_PORT: 8102
+      DB_URL: jdbc:postgresql://postgres-inventory:5432/inventory
+      KAFKA_BOOTSTRAP: kafka:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    ports: ["8102:8102"]
+    healthcheck: *service-health
+    mem_limit: 512m
+
+  cart-service:
+    build: { context: ., dockerfile: services/cart-service/Dockerfile }
+    depends_on:
+      redis: { condition: service_healthy }
+      schema-registry: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+    environment:
+      SERVER_PORT: 8103
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP: kafka:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CATALOG_URL: http://catalog-service:8101
+    ports: ["8103:8103"]
+    healthcheck: *service-health
+    mem_limit: 512m
+
   # Registra os conectores de outbox depois que cada serviço criou sua tabela (Flyway).
   debezium-init:
     image: curlimages/curl:8.10.1
     depends_on:
       debezium: { condition: service_healthy }
       catalog-service: { condition: service_healthy }
+      inventory-service: { condition: service_healthy }
     volumes: ["./infra/debezium:/connectors:ro"]
     entrypoint: ["/bin/sh", "/connectors/register.sh"]
     restart: "no"

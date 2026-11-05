@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "StockReservationFailed",
+  "namespace": "com.shopflow.contracts.inventory",
+  "doc": "Reserva recusada; nada foi reservado (tudo-ou-nada). Tópico inventory.stock, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "reason", "type": {"type": "enum", "name": "ReservationFailureReason",
+      "symbols": ["OUT_OF_STOCK", "UNKNOWN_PRODUCT", "OTHER"], "default": "OTHER"}},
+    {"name": "productIds", "type": {"type": "array", "items": "string"}, "doc": "Produtos que impediram a reserva"}
+  ]
+}

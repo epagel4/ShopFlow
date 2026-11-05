@@ -81,6 +81,13 @@ public final class Containers {
         .withEnv("ES_JAVA_OPTS", "-Xms256m -Xmx256m");
   }
 
+  public static GenericContainer<?> redis() {
+    return new GenericContainer<>("redis:7.4-alpine")
+        .withNetwork(NETWORK)
+        .withNetworkAliases("redis")
+        .withExposedPorts(6379);
+  }
+
   public static String httpUrl(GenericContainer<?> container, int port) {
     return "http://" + container.getHost() + ":" + container.getMappedPort(port);
   }

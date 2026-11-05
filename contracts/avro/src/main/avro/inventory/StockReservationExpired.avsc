@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "StockReservationExpired",
+  "namespace": "com.shopflow.contracts.inventory",
+  "doc": "Reserva passou do TTL sem pagamento confirmado. Tópico inventory.stock, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"}
+  ]
+}

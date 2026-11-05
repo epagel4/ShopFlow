@@ -14,7 +14,10 @@ import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
 
-/** Outbox para quem tem JDBC; retry + DLT + endpoint admin para quem consome (tem group-id). */
+/**
+ * Outbox e deduplicação para quem tem JDBC; retry + DLT + endpoint admin para quem consome (tem
+ * group-id).
+ */
 @AutoConfiguration(
     afterName = {
       "org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
@@ -29,6 +32,11 @@ public class ShopFlowKafkaAutoConfiguration {
     @Bean
     OutboxWriter outboxWriter(JdbcTemplate jdbc, KafkaProperties kafka) {
       return new OutboxWriter(jdbc, kafka.getProperties());
+    }
+
+    @Bean
+    ProcessedMessages processedMessages(JdbcTemplate jdbc) {
+      return new ProcessedMessages(jdbc);
     }
   }
 

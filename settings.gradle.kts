@@ -14,5 +14,7 @@ include(
     "libs:kafka-support",
     "libs:test-support",
     "services:catalog-service",
+    "services:inventory-service",
+    "services:cart-service",
     "services:search-service",
 )

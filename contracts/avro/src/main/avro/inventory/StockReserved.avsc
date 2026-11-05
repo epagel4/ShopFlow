@@ -1,0 +1,18 @@
+{
+  "type": "record",
+  "name": "StockReserved",
+  "namespace": "com.shopflow.contracts.inventory",
+  "doc": "Estoque de todos os itens do pedido reservado até expiresAt. Tópico inventory.stock, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "items", "type": {"type": "array", "items": {
+      "type": "record", "name": "ReservedItem",
+      "fields": [
+        {"name": "productId", "type": "string"},
+        {"name": "quantity", "type": "int"}
+      ]}}},
+    {"name": "expiresAt", "type": {"type": "long", "logicalType": "timestamp-millis"}}
+  ]
+}

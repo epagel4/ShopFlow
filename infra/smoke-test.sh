@@ -84,6 +84,27 @@ for _ in $(seq 1 30); do
 done
 check "produto aparece no search-service" test -n "$found"
 
+echo "Fluxo catalog → inventory e catalog → cart"
+check "conector inventory-outbox RUNNING" bash -c \
+  "curl -fs localhost:8083/connectors/inventory-outbox/status | grep -o '\"state\":\"RUNNING\"' | wc -l | grep -q 2"
+stock=""
+for _ in $(seq 1 30); do curl -fs "localhost:8102/stock/$product" >/dev/null && { stock=1; break; }; sleep 1; done
+check "inventory criou item de estoque a partir do ProductCreated" test -n "$stock"
+check "reposição de estoque pelo dono" bash -c "curl -fs -X POST -H 'Content-Type: application/json' -H 'X-Seller-Id: $seller' \
+  localhost:8102/stock/$product/replenish -d '{\"quantity\":10}' | grep -q '\"available\":10'"
+check "disponibilidade consultável" bash -c "curl -fs 'localhost:8102/availability?productIds=$product' | grep -q '\"available\":10'"
+customer=$(python3 -c 'import uuid; print(uuid.uuid4())')
+check "item no carrinho com preço do catálogo" bash -c "curl -fs -X PUT -H 'Content-Type: application/json' -H 'X-Customer-Id: $customer' \
+  localhost:8103/cart/items/$product -d '{\"quantity\":2}' | grep -q '\"totalCents\":25980'"
+curl -fs -X PATCH -H 'Content-Type: application/json' -H "X-Seller-Id: $seller" "localhost:8101/products/$product/price" \
+  -d '{"priceCents":9990}' >/dev/null
+repriced=""
+for _ in $(seq 1 30); do
+  curl -fs -H "X-Customer-Id: $customer" localhost:8103/cart | grep -q '"totalCents":19980' && { repriced=1; break; }
+  sleep 1
+done
+check "carrinho recalculado após PriceChanged" test -n "$repriced"
+
 echo
 if [ $fail = 0 ]; then echo "SMOKE TEST OK"; else echo "SMOKE TEST FALHOU"; fi
 exit $fail
