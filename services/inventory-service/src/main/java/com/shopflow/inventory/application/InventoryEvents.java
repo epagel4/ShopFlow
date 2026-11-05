@@ -2,6 +2,7 @@ package com.shopflow.inventory.application;
 
 import com.shopflow.contracts.inventory.ReservationFailureReason;
 import com.shopflow.contracts.inventory.ReservedItem;
+import com.shopflow.contracts.inventory.StockCommitFailed;
 import com.shopflow.contracts.inventory.StockCommitted;
 import com.shopflow.contracts.inventory.StockReservationExpired;
 import com.shopflow.contracts.inventory.StockReservationFailed;
@@ -58,5 +59,13 @@ final class InventoryEvents {
 
   static StockReturned returned(Reservation r) {
     return new StockReturned(id(), Instant.now(), r.getOrderId().toString());
+  }
+
+  static StockCommitFailed commitFailed(Reservation r, List<UUID> blocking) {
+    return new StockCommitFailed(
+        id(),
+        Instant.now(),
+        r.getOrderId().toString(),
+        blocking.stream().map(UUID::toString).toList());
   }
 }

@@ -1,0 +1,44 @@
+server:
+  port: 8105
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15435/payment}
+    username: ${DB_USER:shopflow}
+    password: ${DB_PASSWORD:shopflow}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:19092}
+    properties:
+      schema.registry.url: ${SCHEMA_REGISTRY_URL:http://localhost:18081}
+      value.subject.name.strategy: io.confluent.kafka.serializers.subject.TopicRecordNameStrategy
+      specific.avro.reader: true
+    consumer:
+      group-id: payment-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
+
+# Gateway simulado. Além das taxas aleatórias, valores com centavos ...13 são sempre recusados
+# e ...99 sempre dão erro técnico (determinístico para testes e demo).
+payment:
+  gateway:
+    decline-rate: ${PAYMENT_DECLINE_RATE:0.0}
+    error-rate: ${PAYMENT_ERROR_RATE:0.0}
+    latency: ${PAYMENT_LATENCY:PT0.05S}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "OrderDelivered",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Pedido entregue; fim da saga. Tópico order.order, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"}
+  ]
+}

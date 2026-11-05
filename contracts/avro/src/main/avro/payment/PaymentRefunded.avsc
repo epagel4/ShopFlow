@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "PaymentRefunded",
+  "namespace": "com.shopflow.contracts.payment",
+  "doc": "Pagamento estornado. Tópico payment.payment, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "paymentId", "type": "string"},
+    {"name": "amountCents", "type": "long"}
+  ]
+}

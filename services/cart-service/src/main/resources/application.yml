@@ -27,6 +27,7 @@ spring:
 
 cart:
   catalog-url: ${CATALOG_URL:http://localhost:8101}
+  order-url: ${ORDER_URL:http://localhost:8104}
   ttl: P30D
 
 management:

@@ -16,5 +16,7 @@ include(
     "services:catalog-service",
     "services:inventory-service",
     "services:cart-service",
+    "services:order-service",
+    "services:payment-service",
     "services:search-service",
 )

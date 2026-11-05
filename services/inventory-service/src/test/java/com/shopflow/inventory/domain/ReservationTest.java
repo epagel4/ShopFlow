@@ -75,4 +75,22 @@ class ReservationTest {
     assertThat(r.release(stock)).isEqualTo(Reservation.ReleaseOutcome.NOTHING);
     assertThat(stock.get(a).available()).isEqualTo(5);
   }
+
+  @Test
+  void expiredReservationIsRecommittedOnlyIfStockRemains() {
+    var stock = stock(5, 5);
+    var r = Reservation.reserve(UUID.randomUUID(), Map.of(a, 3), stock, t0, ttl);
+    r.expire(stock, t0.plus(ttl));
+    assertThat(r.recommitAfterExpiry(stock)).isTrue();
+    assertThat(r.getStatus()).isEqualTo(Reservation.Status.COMMITTED);
+    assertThat(stock.get(a).getOnHand()).isEqualTo(2);
+    assertThat(stock.get(a).getReserved()).isZero();
+
+    var other = Reservation.reserve(UUID.randomUUID(), Map.of(a, 2), stock, t0, ttl);
+    other.expire(stock, t0.plus(ttl));
+    Reservation.reserve(UUID.randomUUID(), Map.of(a, 1), stock, t0, ttl); // sobra 1 < 2
+    assertThat(other.recommitAfterExpiry(stock)).isFalse();
+    assertThat(other.getStatus()).isEqualTo(Reservation.Status.EXPIRED);
+    assertThat(stock.get(a).getReserved()).isEqualTo(1);
+  }
 }

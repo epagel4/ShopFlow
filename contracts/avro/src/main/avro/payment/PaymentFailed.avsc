@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "PaymentFailed",
+  "namespace": "com.shopflow.contracts.payment",
+  "doc": "Pagamento recusado pelo gateway. Tópico payment.payment, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "paymentId", "type": "string"},
+    {"name": "reason", "type": "string"}
+  ]
+}

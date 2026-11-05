@@ -105,6 +105,65 @@ for _ in $(seq 1 30); do
 done
 check "carrinho recalculado após PriceChanged" test -n "$repriced"
 
+echo "Saga do pedido"
+for c in order-outbox payment-outbox; do
+  check "conector $c RUNNING" bash -c \
+    "curl -fs localhost:8083/connectors/$c/status | grep -o '\"state\":\"RUNNING\"' | wc -l | grep -q 2"
+done
+# espera o status do pedido (admin) chegar a um valor; imprime o último visto
+await_order() {
+  local order=$1 want=$2 got=""
+  for _ in $(seq 1 45); do
+    got=$(curl -fs "localhost:8104/admin/orders/$order" | json "['status']" 2>/dev/null)
+    [ "$got" = "$want" ] && return 0
+    sleep 1
+  done
+  echo "        pedido $order: esperado $want, visto $got"; return 1
+}
+checkout() { # $1 customer → orderId
+  curl -fs -X POST -H "X-Customer-Id: $1" -H "Idempotency-Key: smoke-$1" localhost:8103/cart/checkout | json "['id']"
+}
+# caminho feliz: 2 unidades do produto (9990) com estoque 10
+happy=$(checkout "$customer")
+check "checkout cria pedido" test -n "$happy"
+check "saga feliz chega a PAID" await_order "$happy" PAID
+committed=""
+for _ in $(seq 1 30); do # baixa é assíncrona: OrderPaid → inventory
+  curl -fs "localhost:8102/stock/$product" | grep -q '"onHand":8,"reserved":0' && { committed=1; break; }
+  sleep 1
+done
+check "estoque baixado (10 → 8)" test -n "$committed"
+check "pagamento COMPLETED" bash -c "curl -fs localhost:8105/payments/$happy | grep -q COMPLETED"
+check "carrinho esvaziado após OrderCreated" bash -c "curl -fs -H 'X-Customer-Id: $customer' localhost:8103/cart | grep -q '\"items\":\[\]'"
+curl -fs -X POST "localhost:8104/admin/orders/$happy/ship" >/dev/null
+check "envio e entrega" bash -c "curl -fs -X POST localhost:8104/admin/orders/$happy/deliver | grep -q DELIVERED"
+
+# pagamento recusado: preço com centavos 13 → compensação libera o estoque
+declined_product=$(curl -fs -X POST -H 'Content-Type: application/json' -H "X-Seller-Id: $seller" localhost:8101/products \
+  -d "{\"sku\":\"SMOKE-D-$RANDOM\",\"name\":\"Produto recusado\",\"categoryId\":\"$category\",\"priceCents\":5013}" | json "['id']")
+for _ in $(seq 1 30); do curl -fs "localhost:8102/stock/$declined_product" >/dev/null && break; sleep 1; done
+curl -fs -X POST -H 'Content-Type: application/json' -H "X-Seller-Id: $seller" \
+  "localhost:8102/stock/$declined_product/replenish" -d '{"quantity":3}' >/dev/null
+buyer=$(python3 -c 'import uuid; print(uuid.uuid4())')
+curl -fs -X PUT -H 'Content-Type: application/json' -H "X-Customer-Id: $buyer" \
+  "localhost:8103/cart/items/$declined_product" -d '{"quantity":1}' >/dev/null
+declined=$(checkout "$buyer")
+check "pagamento recusado cancela o pedido" await_order "$declined" CANCELLED
+check "motivo PAYMENT_FAILED" bash -c "curl -fs localhost:8104/admin/orders/$declined | grep -q PAYMENT_FAILED"
+released=""
+for _ in $(seq 1 30); do
+  curl -fs "localhost:8102/stock/$declined_product" | grep -q '"onHand":3,"reserved":0' && { released=1; break; }
+  sleep 1
+done
+check "compensação liberou o estoque" test -n "$released"
+
+# pré-checagem: sem estoque, o checkout é recusado de forma síncrona
+broke=$(python3 -c 'import uuid; print(uuid.uuid4())')
+curl -fs -X PUT -H 'Content-Type: application/json' -H "X-Customer-Id: $broke" \
+  "localhost:8103/cart/items/$declined_product" -d '{"quantity":4}' >/dev/null
+check "checkout sem estoque → 409" bash -c \
+  "test \$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Customer-Id: $broke' localhost:8103/cart/checkout) = 409"
+
 echo
 if [ $fail = 0 ]; then echo "SMOKE TEST OK"; else echo "SMOKE TEST FALHOU"; fi
 exit $fail

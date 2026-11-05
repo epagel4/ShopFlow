@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "OrderShipped",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Pedido despachado. Tópico order.order, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"}
+  ]
+}

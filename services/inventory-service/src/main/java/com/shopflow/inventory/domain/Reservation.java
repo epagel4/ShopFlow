@@ -7,6 +7,7 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Version;
@@ -71,7 +72,8 @@ public class Reservation {
   @Column(name = "failure_reason")
   private FailureReason failureReason;
 
-  @ElementCollection
+  // EAGER: os itens sempre são lidos junto (views e eventos), inclusive fora da transação
+  @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(name = "reservation_line", joinColumns = @JoinColumn(name = "order_id"))
   private List<Line> lines = new ArrayList<>();
 
@@ -149,6 +151,23 @@ public class Reservation {
       return false;
     }
     lines.forEach(l -> stock.get(l.productId()).commit(l.quantity()));
+    status = Status.COMMITTED;
+    return true;
+  }
+
+  /**
+   * Pedido pago depois que a reserva expirou: reserva e baixa de novo, de uma vez, se ainda houver
+   * saldo para todos os itens. @return false se não está expirada ou falta saldo.
+   */
+  public boolean recommitAfterExpiry(Map<UUID, StockItem> stock) {
+    if (status != Status.EXPIRED || !blockingProducts(stock).isEmpty()) {
+      return false;
+    }
+    lines.forEach(
+        l -> {
+          stock.get(l.productId()).reserve(l.quantity());
+          stock.get(l.productId()).commit(l.quantity());
+        });
     status = Status.COMMITTED;
     return true;
   }

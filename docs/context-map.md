@@ -53,7 +53,7 @@ Um tópico por agregado, chave = id do agregado (ordenação garantida por pedid
 | Tópico | Produtor | Eventos | Consumidores |
 |---|---|---|---|
 | `catalog.product` | catalog | ProductCreated, PriceChanged, ProductDiscontinued | search, inventory, cart |
-| `inventory.stock` | inventory | StockReserved, StockReservationFailed, StockReservationReleased, StockReservationExpired, StockCommitted, StockReturned | order |
+| `inventory.stock` | inventory | StockReserved, StockReservationFailed, StockReservationReleased, StockReservationExpired, StockCommitted, StockCommitFailed, StockReturned | order |
 | `order.order` | order | OrderCreated, OrderReserved, OrderPaid, OrderCancelled, OrderShipped, OrderDelivered, RefundRequested | inventory, payment, cart, notification, order (projeção) |
 | `payment.payment` | payment | PaymentCompleted, PaymentFailed, PaymentRefunded | order, notification |
 | `<tópico>.DLT` | cada consumidor | mensagem original + headers de erro | endpoint admin de reprocessamento |

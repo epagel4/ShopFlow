@@ -7,6 +7,11 @@ import com.shopflow.contracts.catalog.ProductCreated;
 import com.shopflow.contracts.inventory.ReservationFailureReason;
 import com.shopflow.contracts.inventory.StockReservationFailed;
 import com.shopflow.contracts.inventory.StockReserved;
+import com.shopflow.contracts.order.CancellationReason;
+import com.shopflow.contracts.order.OrderCancelled;
+import com.shopflow.contracts.order.OrderCreated;
+import com.shopflow.contracts.order.OrderItem;
+import com.shopflow.contracts.order.OrderPaid;
 import com.shopflow.inventory.application.InventoryService;
 import com.shopflow.inventory.domain.Reservation;
 import com.shopflow.testsupport.Containers;
@@ -248,14 +253,82 @@ class InventoryIT {
     assertThat(inventory.reservation(order).getStatus()).isEqualTo(Reservation.Status.EXPIRED);
     assertThat(available(product)).isEqualTo(4);
 
-    // pagamento ou cancelamento tardio não mexem mais no estoque
-    assertThat(inventory.commit(order)).isFalse();
+    // cancelamento tardio não mexe mais no estoque
     assertThat(inventory.release(order)).isEqualTo(Reservation.ReleaseOutcome.NOTHING);
     assertThat(available(product)).isEqualTo(4);
 
-    assertThat(awaitEvents(order, 2))
+    // pagamento tardio com saldo: reserva e baixa de novo
+    assertThat(inventory.commit(order)).isEqualTo(InventoryService.CommitOutcome.COMMITTED);
+    assertThat(stock(product).getBody()).containsEntry("onHand", 0).containsEntry("reserved", 0);
+
+    assertThat(awaitEvents(order, 3))
         .extracting(r -> eventType(r))
-        .containsExactly("StockReserved", "StockReservationExpired");
+        .containsExactly("StockReserved", "StockReservationExpired", "StockCommitted");
+  }
+
+  @Test
+  void latePaymentWithoutStockPublishesCommitFailed() throws Exception {
+    UUID product = stocked(UUID.randomUUID(), 2);
+    UUID late = UUID.randomUUID();
+    inventory.reserve(late, Map.of(product, 2));
+    CLOCK.advance(Duration.ofMinutes(16));
+    inventory.expireDue(100);
+    inventory.reserve(UUID.randomUUID(), Map.of(product, 2)); // outro cliente leva o saldo
+
+    assertThat(inventory.commit(late)).isEqualTo(InventoryService.CommitOutcome.FAILED);
+    assertThat(stock(product).getBody()).containsEntry("onHand", 2).containsEntry("reserved", 2);
+    assertThat(awaitEvents(late, 3))
+        .extracting(r -> eventType(r))
+        .containsExactly("StockReserved", "StockReservationExpired", "StockCommitFailed");
+  }
+
+  @Test
+  void orderEventsDriveReserveCommitAndRelease() throws Exception {
+    UUID product = stocked(UUID.randomUUID(), 5);
+    UUID paid = UUID.randomUUID();
+    var created = orderCreated(paid, product, 2);
+    send("order.order", paid, created);
+    send("order.order", paid, created); // reentrega
+    send(
+        "order.order",
+        paid,
+        new OrderPaid(UUID.randomUUID().toString(), Instant.now(), paid.toString()));
+    assertThat(awaitEvents(paid, 2))
+        .extracting(r -> eventType(r))
+        .containsExactly("StockReserved", "StockCommitted");
+
+    UUID cancelled = UUID.randomUUID();
+    send("order.order", cancelled, orderCreated(cancelled, product, 1));
+    send(
+        "order.order",
+        cancelled,
+        new OrderCancelled(
+            UUID.randomUUID().toString(),
+            Instant.now(),
+            cancelled.toString(),
+            CancellationReason.PAYMENT_FAILED));
+    assertThat(awaitEvents(cancelled, 2))
+        .extracting(r -> eventType(r))
+        .containsExactly("StockReserved", "StockReservationReleased");
+
+    await().during(Duration.ofSeconds(2)).until(() -> eventsFor(paid).size() == 2);
+    assertThat(stock(product).getBody()).containsEntry("onHand", 3).containsEntry("reserved", 0);
+  }
+
+  private static OrderCreated orderCreated(UUID order, UUID product, int quantity) {
+    return OrderCreated.newBuilder()
+        .setEventId(UUID.randomUUID().toString())
+        .setOccurredAt(Instant.now())
+        .setOrderId(order.toString())
+        .setCustomerId(UUID.randomUUID().toString())
+        .setItems(List.of(new OrderItem(product.toString(), quantity, 100L)))
+        .setTotalCents(100L * quantity)
+        .setCurrency("BRL")
+        .build();
+  }
+
+  private static void send(String topic, UUID key, Object event) throws Exception {
+    producer.send(new ProducerRecord<>(topic, key.toString(), event)).get();
   }
 
   @Test
@@ -263,7 +336,8 @@ class InventoryIT {
     UUID product = stocked(UUID.randomUUID(), 5);
     UUID paid = UUID.randomUUID();
     inventory.reserve(paid, Map.of(product, 2));
-    assertThat(inventory.commit(paid)).isTrue();
+    assertThat(inventory.commit(paid)).isEqualTo(InventoryService.CommitOutcome.COMMITTED);
+    assertThat(inventory.commit(paid)).isEqualTo(InventoryService.CommitOutcome.ALREADY_DONE);
     assertThat(stock(product).getBody()).containsEntry("onHand", 3).containsEntry("reserved", 0);
     assertThat(inventory.release(paid)).isEqualTo(Reservation.ReleaseOutcome.RETURNED);
     assertThat(stock(product).getBody()).containsEntry("onHand", 5);

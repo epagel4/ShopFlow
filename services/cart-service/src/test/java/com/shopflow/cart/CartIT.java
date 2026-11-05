@@ -51,6 +51,10 @@ class CartIT {
 
   static final Map<String, Stub> CATALOG = new ConcurrentHashMap<>();
   static HttpServer catalog;
+  static final Map<String, String> LAST_ORDER = new ConcurrentHashMap<>();
+  static final java.util.concurrent.atomic.AtomicBoolean ORDER_REJECTS =
+      new java.util.concurrent.atomic.AtomicBoolean();
+  static final UUID ORDER_ID = UUID.randomUUID();
   static KafkaProducer<String, Object> producer;
 
   static {
@@ -73,6 +77,27 @@ class CartIT {
             exchange.getResponseBody().write(body);
             exchange.close();
           });
+      catalog.createContext(
+          "/orders",
+          exchange -> {
+            LAST_ORDER.put(
+                "body",
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            LAST_ORDER.put(
+                "key", String.valueOf(exchange.getRequestHeaders().getFirst("Idempotency-Key")));
+            LAST_ORDER.put(
+                "customer", String.valueOf(exchange.getRequestHeaders().getFirst("X-Customer-Id")));
+            boolean reject = ORDER_REJECTS.get();
+            byte[] body =
+                (reject
+                        ? "{\"detail\":\"sem estoque\"}"
+                        : "{\"id\":\"" + ORDER_ID + "\",\"status\":\"CREATED\",\"totalCents\":1}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(reject ? 409 : 201, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+          });
       catalog.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
       catalog.start();
     } catch (java.io.IOException e) {
@@ -87,6 +112,7 @@ class CartIT {
     r.add("REDIS_HOST", REDIS::getHost);
     r.add("REDIS_PORT", () -> REDIS.getMappedPort(6379));
     r.add("CATALOG_URL", () -> "http://localhost:" + catalog.getAddress().getPort());
+    r.add("ORDER_URL", () -> "http://localhost:" + catalog.getAddress().getPort());
   }
 
   @BeforeAll
@@ -207,6 +233,91 @@ class CartIT {
     assertThat(total(customer)).isEqualTo(8000);
   }
 
+  @Test
+  void checkoutSendsOnlyAvailableItemsAndOrderCreatedEmptiesThem() throws Exception {
+    UUID customer = UUID.randomUUID();
+    UUID a = product("Toalha", 2500, "ACTIVE", 0);
+    UUID gone = product("Tapete", 9000, "ACTIVE", 0);
+    put(customer, a, 2);
+    put(customer, gone, 1);
+    send(
+        gone,
+        ProductDiscontinued.newBuilder()
+            .setEventId(UUID.randomUUID().toString())
+            .setOccurredAt(Instant.now())
+            .setProductId(gone.toString())
+            .setVersion(1)
+            .build());
+    await().atMost(Duration.ofSeconds(30)).until(() -> total(customer) == 5000);
+
+    var headers = new HttpHeaders();
+    headers.set("X-Customer-Id", customer.toString());
+    headers.set("Idempotency-Key", "k-" + customer);
+    var resp =
+        http.exchange(
+            "/cart/checkout", HttpMethod.POST, new HttpEntity<>(null, headers), Map.class);
+    assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(resp.getBody().get("id")).isEqualTo(ORDER_ID.toString());
+    assertThat(LAST_ORDER.get("key")).isEqualTo("k-" + customer);
+    assertThat(LAST_ORDER.get("customer")).isEqualTo(customer.toString());
+    assertThat(LAST_ORDER.get("body"))
+        .contains(a.toString())
+        .contains("2500")
+        .doesNotContain(gone.toString());
+
+    // item adicionado depois do checkout não pode sumir com o OrderCreated
+    UUID later = product("Sabonete", 800, "ACTIVE", 0);
+    put(customer, later, 1);
+    send(
+        customer,
+        com.shopflow.contracts.order.OrderCreated.newBuilder()
+            .setEventId(UUID.randomUUID().toString())
+            .setOccurredAt(Instant.now())
+            .setOrderId(ORDER_ID.toString())
+            .setCustomerId(customer.toString())
+            .setItems(List.of(new com.shopflow.contracts.order.OrderItem(a.toString(), 2, 2500L)))
+            .setTotalCents(5000L)
+            .setCurrency("BRL")
+            .build(),
+        "order.order");
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () -> items(customer).stream().noneMatch(i -> i.get("productId").equals(a.toString())));
+    assertThat(items(customer))
+        .extracting(i -> i.get("productId"))
+        .containsExactlyInAnyOrder(gone.toString(), later.toString());
+  }
+
+  @Test
+  void checkoutErrors() {
+    UUID customer = UUID.randomUUID();
+    var headers = new HttpHeaders();
+    headers.set("X-Customer-Id", customer.toString());
+    assertThat(
+            http.exchange(
+                    "/cart/checkout",
+                    HttpMethod.POST,
+                    new HttpEntity<>(null, headers),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY); // vazio
+    put(customer, product("Rodo", 1000, "ACTIVE", 0), 1);
+    ORDER_REJECTS.set(true);
+    try {
+      assertThat(
+              http.exchange(
+                      "/cart/checkout",
+                      HttpMethod.POST,
+                      new HttpEntity<>(null, headers),
+                      String.class)
+                  .getStatusCode())
+          .isEqualTo(HttpStatus.CONFLICT);
+    } finally {
+      ORDER_REJECTS.set(false);
+    }
+  }
+
   // ---------- helpers ----------
 
   private static String json(UUID id, String name, long price, String status, long version) {
@@ -234,7 +345,11 @@ class CartIT {
   }
 
   private static void send(UUID key, SpecificRecordBase event) throws Exception {
-    producer.send(new ProducerRecord<>("catalog.product", key.toString(), event)).get();
+    send(key, event, "catalog.product");
+  }
+
+  private static void send(UUID key, SpecificRecordBase event, String topic) throws Exception {
+    producer.send(new ProducerRecord<>(topic, key.toString(), event)).get();
   }
 
   @SuppressWarnings("rawtypes")

@@ -2,16 +2,18 @@
 
 Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, outbox com Debezium, CQRS, Avro com Schema Registry, Pact e OpenTelemetry.
 
-> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search) e **4** (cart e inventory com reservas expiráveis).
+> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search), **4** (cart e inventory com reservas expiráveis) e **5** (saga do pedido com order e payment).
 
 ## Documentação
 
 - [Event Storming](docs/event-storming.md)
 - [Context Map](docs/context-map.md)
+- [Saga do pedido](docs/saga.md): diagramas de sequência do caminho feliz e das compensações
 - ADRs:
   - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
   - [0002 — Outbox com CDC](docs/adr/0002-outbox-com-cdc.md)
   - [0003 — Avro vs JSON](docs/adr/0003-avro-vs-json.md)
+  - [0004 — Coreografia vs orquestração](docs/adr/0004-coreografia-vs-orquestracao.md)
 
 ## Estrutura
 
@@ -23,11 +25,15 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 | `services/catalog-service` | [README](services/catalog-service/README.md), porta 8101 |
 | `services/inventory-service` | [README](services/inventory-service/README.md), porta 8102 |
 | `services/cart-service` | [README](services/cart-service/README.md), porta 8103 |
+| `services/order-service` | [README](services/order-service/README.md), porta 8104 |
+| `services/payment-service` | [README](services/payment-service/README.md), porta 8105 |
 | `services/search-service` | [README](services/search-service/README.md), porta 8107 |
 
 ```bash
 ./gradlew build    # compila, checa formatação (Spotless) e roda todos os testes (precisa de Docker)
 ```
+
+Os testes de integração sobem seus próprios containers (Testcontainers). Com 8 GB para o Docker, rode a build com o Compose parado (`docker compose stop`): com o ecossistema inteiro de pé (~4,3 GB), o Elasticsearch dos testes estoura o tempo de inicialização.
 
 Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não-root (uid 1001). Tamanho descomprimido: catalog ~155 MB, search ~141 MB.
 
@@ -59,6 +65,8 @@ Portas de host que colidem com outros projetos locais usam +10000. Dentro da red
 | catalog-service | http://localhost:8101 | |
 | inventory-service | http://localhost:8102 | |
 | cart-service | http://localhost:8103 | |
+| order-service | http://localhost:8104 | `POST /orders` e `/admin/**` são internos |
+| payment-service | http://localhost:8105 | `PAYMENT_DECLINE_RATE` / `PAYMENT_ERROR_RATE` no ambiente |
 | search-service | http://localhost:8107 | |
 
 Tópicos (criados por `infra/kafka/create-topics.sh`, 3 partições cada): `catalog.product`, `inventory.stock`, `order.order`, `payment.payment` e um `.DLT` para cada.

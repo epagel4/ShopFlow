@@ -1,0 +1,21 @@
+{
+  "type": "record",
+  "name": "OrderCreated",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Pedido criado com snapshot de itens e preços; início da saga. Tópico order.order, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "items", "type": {"type": "array", "items": {
+      "type": "record", "name": "OrderItem",
+      "fields": [
+        {"name": "productId", "type": "string"},
+        {"name": "quantity", "type": "int"},
+        {"name": "unitPriceCents", "type": "long"}
+      ]}}},
+    {"name": "totalCents", "type": "long"},
+    {"name": "currency", "type": "string"}
+  ]
+}

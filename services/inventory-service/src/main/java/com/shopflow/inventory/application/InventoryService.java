@@ -110,18 +110,39 @@ public class InventoryService {
     return outcome;
   }
 
-  /** Pedido pago: reserva vira baixa. @return false se a reserva não está ativa. */
-  public boolean commit(UUID orderId) {
-    var reservation = reservations.lock(orderId);
-    if (reservation.isEmpty()) {
-      return false;
-    }
-    var r = reservation.get();
-    boolean committed = r.commit(lock(r.productIds()));
-    if (committed) {
+  public enum CommitOutcome {
+    COMMITTED,
+    /** Já baixada (reentrega) ou já devolvida: nada a fazer. */
+    ALREADY_DONE,
+    /** Reserva expirada e sem saldo: StockCommitFailed, o pedido será cancelado e estornado. */
+    FAILED,
+    /** Reserva recusada ou liberada: o pedido já foi cancelado, nada a fazer. */
+    NOT_APPLICABLE
+  }
+
+  /**
+   * Pedido pago: a reserva vira baixa. Se a reserva expirou antes do pagamento chegar, tenta
+   * reservar e baixar de novo; sem saldo, publica StockCommitFailed para o order compensar.
+   */
+  public CommitOutcome commit(UUID orderId) {
+    var r =
+        reservations
+            .lock(orderId)
+            .orElseThrow(() -> new IllegalStateException("pedido pago sem reserva: " + orderId));
+    var stock = lock(r.productIds());
+    if (r.commit(stock) || r.recommitAfterExpiry(stock)) {
       outbox.write(TOPIC, orderId.toString(), InventoryEvents.committed(r));
+      return CommitOutcome.COMMITTED;
     }
-    return committed;
+    return switch (r.getStatus()) {
+      case COMMITTED, RETURNED -> CommitOutcome.ALREADY_DONE;
+      case EXPIRED -> {
+        outbox.write(
+            TOPIC, orderId.toString(), InventoryEvents.commitFailed(r, r.blockingProducts(stock)));
+        yield CommitOutcome.FAILED;
+      }
+      default -> CommitOutcome.NOT_APPLICABLE;
+    };
   }
 
   /** Expira até {@code batch} reservas vencidas. @return quantas expirou. */

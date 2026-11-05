@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "StockCommitFailed",
+  "namespace": "com.shopflow.contracts.inventory",
+  "doc": "Pedido pago, mas a reserva tinha expirado e não há mais saldo; order cancela e estorna. Tópico inventory.stock, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "productIds", "type": {"type": "array", "items": "string"}}
+  ]
+}

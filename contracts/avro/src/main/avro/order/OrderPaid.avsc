@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "OrderPaid",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Pagamento capturado; inventory baixa o estoque. Tópico order.order, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"}
+  ]
+}

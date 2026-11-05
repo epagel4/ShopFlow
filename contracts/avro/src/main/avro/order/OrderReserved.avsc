@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "OrderReserved",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Estoque reservado; o pedido pode ser cobrado. Tópico order.order, chave = orderId.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "amountCents", "type": "long"},
+    {"name": "currency", "type": "string"}
+  ]
+}

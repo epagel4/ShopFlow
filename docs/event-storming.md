@@ -60,9 +60,10 @@ OrderCreated   → StockReservationFailed          → OrderCancelled(OUT_OF_STO
 OrderReserved  → PaymentFailed                   → OrderCancelled(PAYMENT_FAILED)       → StockReservationReleased
 StockReserved  → 15 min sem pagamento → StockReservationExpired → OrderCancelled(RESERVATION_EXPIRED)
 OrderCancelled → PaymentCompleted (atrasado)     → RefundRequested                      → PaymentRefunded
-OrderPaid      → CancelOrder (cliente)           → OrderCancelled(CUSTOMER) → RefundRequested + StockReservationReleased*
+OrderPaid      → CancelOrder (cliente)           → OrderCancelled(CUSTOMER) → RefundRequested + StockReturned
+OrderPaid      → reserva já EXPIRED no inventory → re-reserva com saldo: StockCommitted | sem saldo: StockCommitFailed → OrderCancelled(STOCK_UNAVAILABLE) + RefundRequested
 ```
-\* Após `StockCommitted`, a liberação é uma devolução ao físico (`StockReturned`), não liberação de reserva.
+Após `StockCommitted`, a liberação é uma devolução ao físico (`StockReturned`), não liberação de reserva. Diagramas de sequência em [saga.md](saga.md).
 
 ## Comandos → Agregado → Eventos
 
@@ -102,8 +103,8 @@ OrderPaid      → CancelOrder (cliente)           → OrderCancelled(CUSTOMER) 
 | P6 | StockReserved | `MarkReserved` | order |
 | P7 | OrderReserved | `ProcessPayment` | payment |
 | P8 | PaymentCompleted | `MarkPaid`; se pedido CANCELLED → RefundRequested | order |
-| P9 | OrderPaid | `CommitReservation` | inventory |
-| P10 | StockReservationFailed / PaymentFailed / StockReservationExpired | `CancelOrder(reason)` | order |
+| P9 | OrderPaid | `CommitReservation` (se a reserva expirou: re-reserva ou `StockCommitFailed`) | inventory |
+| P10 | StockReservationFailed / PaymentFailed / StockReservationExpired / StockCommitFailed | `CancelOrder(reason)` | order |
 | P11 | OrderCancelled | `ReleaseReservation` (ou StockReturned se já commitado) | inventory |
 | P12 | RefundRequested | `Refund` | payment |
 | P13 | OrderCreated, OrderPaid, OrderCancelled, OrderShipped, PaymentRefunded | enviar e-mail | notification |
@@ -153,3 +154,4 @@ Evento que chega para transição inválida (ex.: `StockReserved` em pedido CANC
 | 8 | Envio/entrega | Endpoints admin no order-service |
 | 9 | Autenticação | Nenhuma; gateway injeta `X-Customer-Id`/`X-Seller-Id`. Limitação conhecida |
 | 10 | Notification | Generic subdomain; só tabela de idempotência |
+| 11 | Pagamento chega depois da reserva expirar (pedido já PAID) | Inventory tenta re-reservar e baixar; sem saldo, `StockCommitFailed` e o order cancela e estorna (decidido na Fase 5) |

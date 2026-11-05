@@ -5,4 +5,7 @@ dependencies {
     api("org.testcontainers:kafka")
     api("org.testcontainers:postgresql")
     api("org.testcontainers:elasticsearch")
+    api("org.apache.kafka:kafka-clients")
+    api(libs.kafka.avro.serializer) { exclude(group = "org.apache.kafka", module = "kafka-clients") }
+    api("org.awaitility:awaitility")
 }

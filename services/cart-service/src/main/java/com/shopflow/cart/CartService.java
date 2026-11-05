@@ -30,12 +30,46 @@ class CartService {
   /** Total ignora itens indisponíveis: eles ficam visíveis, mas não entram no checkout. */
   record Cart(List<CartLine> items, long totalCents) {}
 
+  static class EmptyCartException extends RuntimeException {
+    EmptyCartException() {
+      super("carrinho sem itens disponíveis");
+    }
+  }
+
   private final CartStore store;
   private final CatalogClient catalog;
+  private final OrderClient orders;
 
-  CartService(CartStore store, CatalogClient catalog) {
+  CartService(CartStore store, CatalogClient catalog, OrderClient orders) {
     this.store = store;
     this.catalog = catalog;
+    this.orders = orders;
+  }
+
+  /**
+   * Cria o pedido com os itens disponíveis. O carrinho só é limpo ao consumir OrderCreated, então
+   * repetir com a mesma Idempotency-Key antes disso devolve o mesmo pedido.
+   */
+  OrderClient.Placed checkout(UUID customer, String idempotencyKey) {
+    var items =
+        get(customer).items().stream()
+            .filter(CartLine::available)
+            .map(
+                l ->
+                    new OrderClient.PlaceItem(
+                        l.productId(), l.name(), l.quantity(), l.unitPriceCents()))
+            .toList();
+    if (items.isEmpty()) {
+      throw new EmptyCartException();
+    }
+    // shortcut: sem Idempotency-Key do cliente não há proteção contra checkout duplicado
+    String key = idempotencyKey != null ? idempotencyKey : UUID.randomUUID().toString();
+    return orders.place(customer, key, items);
+  }
+
+  /** Política: OrderCreated tira do carrinho só os produtos que entraram no pedido. */
+  void removeOrdered(UUID customer, List<UUID> productIds) {
+    productIds.forEach(p -> store.remove(customer, p));
   }
 
   Cart get(UUID customer) {
