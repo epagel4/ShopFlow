@@ -13,3 +13,18 @@ dependencies {
 
 // Só o jar executável; mantém o COPY do Dockerfile sem ambiguidade.
 tasks.jar { enabled = false }
+
+// Contratos Pact rodam à parte: o consumidor gera os pacts em build/pacts (raiz) e os provedores
+// verificam esses arquivos. Ordem: consumidor antes dos provedores (dependsOn nos provedores).
+val contractTest by tasks.registering(Test::class) {
+    description = "Testes de contrato Pact (@Tag(\"contract\"))"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("contract") }
+    systemProperty("pact.rootDir", rootProject.layout.buildDirectory.dir("pacts").get().asFile.absolutePath)
+    systemProperty("pact.verifier.publishResults", "false")
+}
+
+tasks.test { useJUnitPlatform { excludeTags("contract") } }
+tasks.check { dependsOn(contractTest) }

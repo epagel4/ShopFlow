@@ -2,7 +2,7 @@
 
 Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, outbox com Debezium, CQRS, Avro com Schema Registry, Pact e OpenTelemetry.
 
-> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search), **4** (cart e inventory com reservas expiráveis) **5** (saga do pedido com order e payment) e **6** (resiliência, gateway e notificações).
+> Em construção, fase a fase. Concluídas: **1** (modelagem), **2** (infra local), **3** (catalog → search), **4** (cart e inventory com reservas expiráveis) **5** (saga do pedido com order e payment) **6** (resiliência, gateway e notificações) e **7** (contract testing com Pact e CI).
 
 ## Documentação
 
@@ -10,6 +10,7 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 - [Context Map](docs/context-map.md)
 - [Saga do pedido](docs/saga.md): diagramas de sequência do caminho feliz e das compensações
 - [Resiliência](docs/resilience.md): Resilience4j, Toxiproxy e chaos test com invariantes
+- [Contract testing e CI](docs/contract-testing.md): Pact order → inventory/payment, pipeline que falha em quebra de contrato
 - ADRs:
   - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
   - [0002 — Outbox com CDC](docs/adr/0002-outbox-com-cdc.md)
@@ -33,7 +34,8 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 | `services/search-service` | [README](services/search-service/README.md), porta 8107 |
 
 ```bash
-./gradlew build    # compila, checa formatação (Spotless) e roda todos os testes (precisa de Docker)
+./ci.sh            # pipeline de CI: formatação → pacts do consumidor → verificação dos provedores → testes
+./gradlew build    # o mesmo conjunto de verificações, sem os estágios nomeados
 ```
 
 Os testes de integração sobem seus próprios containers (Testcontainers). Com 8 GB para o Docker, rode a build com o Compose parado (`docker compose stop`): com o ecossistema inteiro de pé (~4,3 GB), o Elasticsearch dos testes estoura o tempo de inicialização.

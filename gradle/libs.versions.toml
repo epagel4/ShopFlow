@@ -6,6 +6,7 @@ avro = "1.11.4"
 confluent = "7.7.1"
 resilience4j = "2.3.0"
 spring-cloud = "2025.0.0"
+pact = "4.7.7"
 
 [libraries]
 # Gradle plugins consumidos pelos convention plugins de build-logic
@@ -17,3 +18,5 @@ avro = { module = "org.apache.avro:avro", version.ref = "avro" }
 kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluent" }
 resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot3", version.ref = "resilience4j" }
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
+pact-consumer-junit5 = { module = "au.com.dius.pact.consumer:junit5", version.ref = "pact" }
+pact-provider-junit5spring = { module = "au.com.dius.pact.provider:junit5spring", version.ref = "pact" }

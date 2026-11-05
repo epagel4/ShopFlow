@@ -11,4 +11,8 @@ dependencies {
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
+    testImplementation(libs.pact.consumer.junit5)
 }
+
+// os pacts gerados são saída desta task: apagar build/pacts força regerar
+tasks.named<Test>("contractTest") { outputs.dir(rootProject.layout.buildDirectory.dir("pacts")) }
