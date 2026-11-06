@@ -1,0 +1,8 @@
+auth_modules:
+  shopflow:
+    type: userpass
+    userpass:
+      username: shopflow
+      password: shopflow
+    options:
+      sslmode: disable

@@ -18,7 +18,7 @@
   "transforms.outbox.route.topic.replacement": "${routedByValue}",
   "transforms.outbox.table.field.event.key": "aggregateid",
   "transforms.outbox.table.field.event.payload": "payload",
-  "transforms.outbox.table.fields.additional.placement": "type:header:eventType",
+  "transforms.outbox.table.fields.additional.placement": "type:header:eventType,traceparent:header:traceparent",
   "key.converter": "org.apache.kafka.connect.storage.StringConverter",
   "value.converter": "io.debezium.converters.BinaryDataConverter",
   "value.converter.delegate.converter.type": "org.apache.kafka.connect.json.JsonConverter",

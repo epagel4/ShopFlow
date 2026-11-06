@@ -12,7 +12,9 @@ import com.shopflow.contracts.inventory.StockReservationFailed;
 import com.shopflow.contracts.inventory.StockReserved;
 import com.shopflow.contracts.order.OrderCancelled;
 import com.shopflow.contracts.order.OrderCreated;
+import com.shopflow.contracts.order.OrderPaid;
 import com.shopflow.contracts.order.OrderReserved;
+import com.shopflow.contracts.order.RefundRequested;
 import com.shopflow.contracts.payment.PaymentCompleted;
 import com.shopflow.contracts.payment.PaymentFailed;
 import com.shopflow.contracts.payment.PaymentRefunded;
@@ -179,6 +181,19 @@ class OrderSagaIT {
             "OrderShipped",
             "OrderDelivered");
     assertThat(history(UUID.randomUUID())).isEmpty(); // outro cliente não vê o pedido
+
+    // evento antigo que chega tarde (ex.: replay da DLT): entra na timeline, não regride o status
+    EventLog.send(
+        producer,
+        "order.order",
+        order,
+        new OrderPaid(id(), Instant.now().minusSeconds(60), order.toString()));
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> timeline(awaitHistory(customer, order, "DELIVERED")).size() == 7);
+    await()
+        .during(Duration.ofSeconds(2))
+        .until(() -> "DELIVERED".equals(awaitHistory(customer, order, "DELIVERED").get("status")));
   }
 
   @Test
@@ -217,7 +232,8 @@ class OrderSagaIT {
 
   @Test
   void paymentArrivingAfterExpiryIsRefunded() {
-    UUID order = place(UUID.randomUUID(), 1, 1000);
+    UUID customer = UUID.randomUUID();
+    UUID order = place(customer, 1, 1000);
     sendStock(order, reserved(order));
     sendStock(order, new StockReservationExpired(id(), Instant.now(), order.toString()));
     awaitStatus(order, "CANCELLED");
@@ -228,6 +244,29 @@ class OrderSagaIT {
         .atMost(Duration.ofSeconds(30))
         .until(() -> "REFUNDED".equals(view(order).get("paymentStatus")));
     assertThat(view(order)).containsEntry("cancelReason", "RESERVATION_EXPIRED");
+
+    // histórico: estorno concluído; um RefundRequested atrasado não volta o pagamento para trás
+    awaitHistory(customer, order, "CANCELLED");
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () ->
+                "REFUNDED".equals(awaitHistory(customer, order, "CANCELLED").get("paymentStatus")));
+    EventLog.send(
+        producer,
+        "order.order",
+        order,
+        new RefundRequested(id(), Instant.now().minusSeconds(60), order.toString(), 1000L));
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () ->
+                timeline(awaitHistory(customer, order, "CANCELLED")).stream()
+                        .filter("RefundRequested"::equals)
+                        .count()
+                    == 2);
+    assertThat(awaitHistory(customer, order, "CANCELLED"))
+        .containsEntry("paymentStatus", "REFUNDED");
   }
 
   @Test

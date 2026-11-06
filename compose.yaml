@@ -16,6 +16,14 @@ x-postgres: &postgres
     retries: 20
   mem_limit: 256m
 
+# Traces OTLP para o Jaeger (100% de amostragem: ambiente de demo) e spans de consumo Kafka, que
+# continuam o trace do header traceparent gravado pela outbox. Histograma HTTP para p95 no Grafana.
+x-observability: &observability
+  MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+  SPRING_KAFKA_LISTENER_OBSERVATIONENABLED: "true"
+  MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: "true"
+
 services:
   # ---------- Mensageria ----------
   kafka:
@@ -180,6 +188,7 @@ services:
     image: jaegertracing/all-in-one:1.62.0
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "20000" # storage em memória: limita para caber no mem_limit
     ports:
       - "26686:16686" # UI
       - "24317:4317"  # OTLP gRPC
@@ -188,7 +197,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.55.0
-    volumes: ["./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    volumes: ["./infra/prometheus:/etc/prometheus:ro"]
     ports: ["19090:9090"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready > /dev/null"]
@@ -196,6 +205,28 @@ services:
       timeout: 3s
       retries: 20
     mem_limit: 256m
+
+  # lag por grupo de consumo e offsets por tópico (inclui os .DLT)
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    command: ["--kafka.server=kafka:29092"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    restart: on-failure # o Kafka pode demorar a aceitar conexões depois de healthy
+    ports: ["19308:9308"]
+    mem_limit: 64m
+
+  # WAL retido pelos slots do Debezium nos 4 Postgres com outbox (modo multi-target: /probe?target=)
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    command: ["--config.file=/etc/postgres-exporter/postgres_exporter.yml"]
+    environment:
+      DATA_SOURCE_NAME: postgresql://shopflow:shopflow@postgres-order:5432/orders?sslmode=disable
+    volumes: ["./infra/prometheus/postgres_exporter.yml:/etc/postgres-exporter/postgres_exporter.yml:ro"]
+    depends_on:
+      postgres-order: { condition: service_healthy }
+    ports: ["19187:9187"]
+    mem_limit: 64m
 
   grafana:
     image: grafana/grafana:11.3.0
@@ -221,6 +252,7 @@ services:
       postgres-catalog: { condition: service_healthy }
       schema-registry: { condition: service_healthy }
     environment:
+      <<: *observability
       SERVER_PORT: 8101
       DB_URL: jdbc:postgresql://postgres-catalog:5432/catalog
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
@@ -240,6 +272,7 @@ services:
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
+      <<: *observability
       KAFKA_BOOTSTRAP: kafka:29092
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
       ES_URL: http://elasticsearch:9200
@@ -255,6 +288,7 @@ services:
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
+      <<: *observability
       SERVER_PORT: 8102
       DB_URL: jdbc:postgresql://postgres-inventory:5432/inventory
       KAFKA_BOOTSTRAP: kafka:29092
@@ -270,6 +304,7 @@ services:
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
+      <<: *observability
       SERVER_PORT: 8103
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -289,6 +324,7 @@ services:
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
+      <<: *observability
       SERVER_PORT: 8104
       DB_URL: jdbc:postgresql://postgres-order:5432/orders
       MONGO_URI: mongodb://mongo:27017/orders
@@ -307,6 +343,7 @@ services:
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
+      <<: *observability
       SERVER_PORT: 8105
       DB_URL: jdbc:postgresql://postgres-payment:5432/payment
       KAFKA_BOOTSTRAP: kafka:29092
@@ -326,6 +363,7 @@ services:
       kafka-init: { condition: service_completed_successfully }
       mailhog: { condition: service_healthy }
     environment:
+      <<: *observability
       SERVER_PORT: 8106
       DB_URL: jdbc:postgresql://postgres-notification:5432/notification
       KAFKA_BOOTSTRAP: kafka:29092
@@ -346,6 +384,7 @@ services:
       order-service: { condition: service_healthy }
       search-service: { condition: service_healthy }
     environment:
+      <<: *observability
       SERVER_PORT: 8100
       REDIS_HOST: redis
       REDIS_PORT: 6379

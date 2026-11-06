@@ -13,6 +13,7 @@ import com.shopflow.contracts.order.RefundRequested;
 import com.shopflow.contracts.payment.PaymentCompleted;
 import com.shopflow.contracts.payment.PaymentFailed;
 import com.shopflow.contracts.payment.PaymentRefunded;
+import com.shopflow.order.domain.OrderStatus;
 import java.time.Instant;
 import java.util.function.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -31,8 +32,8 @@ import org.springframework.stereotype.Component;
  * mantém {@link OrderHistory} no Mongo. Falha aqui não atrasa a saga, e a projeção pode ser
  * reconstruída do zero zerando o offset do grupo {@code order-history}.
  *
- * <p>Idempotência: cada update só casa com o documento se o eventId ainda não está na timeline, e
- * aplica o efeito e o registro do eventId na mesma operação atômica do documento.
+ * <p>Idempotência: o fato só entra se o eventId ainda não está na timeline. Ordem: o status só
+ * avança (ver {@link Advance}), então eventos atrasados não o regridem.
  */
 @Component
 @ConditionalOnProperty(name = "order.history.enabled", havingValue = "true", matchIfMissing = true)
@@ -62,7 +63,6 @@ class OrderHistoryProjection {
               e.getOccurredAt(),
               u ->
                   u.set("customerId", e.getCustomerId())
-                      .set("status", "CREATED")
                       .set("totalCents", e.getTotalCents())
                       .set("currency", e.getCurrency())
                       .set("createdAt", e.getOccurredAt())
@@ -73,15 +73,36 @@ class OrderHistoryProjection {
                                   i ->
                                       new OrderHistory.Item(
                                           i.getProductId(), i.getQuantity(), i.getUnitPriceCents()))
-                              .toList()));
+                              .toList()),
+              status(OrderStatus.CREATED));
       case OrderReserved e ->
-          status(e.getOrderId(), e.getEventId(), "OrderReserved", e.getOccurredAt(), "RESERVED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "OrderReserved",
+              e.getOccurredAt(),
+              status(OrderStatus.RESERVED));
       case OrderPaid e ->
-          status(e.getOrderId(), e.getEventId(), "OrderPaid", e.getOccurredAt(), "PAID");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "OrderPaid",
+              e.getOccurredAt(),
+              status(OrderStatus.PAID));
       case OrderShipped e ->
-          status(e.getOrderId(), e.getEventId(), "OrderShipped", e.getOccurredAt(), "SHIPPED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "OrderShipped",
+              e.getOccurredAt(),
+              status(OrderStatus.SHIPPED));
       case OrderDelivered e ->
-          status(e.getOrderId(), e.getEventId(), "OrderDelivered", e.getOccurredAt(), "DELIVERED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "OrderDelivered",
+              e.getOccurredAt(),
+              status(OrderStatus.DELIVERED));
       case OrderCancelled e ->
           apply(
               e.getOrderId(),
@@ -89,58 +110,102 @@ class OrderHistoryProjection {
               "OrderCancelled",
               e.getOccurredAt(),
               u -> {
-                u.set("status", "CANCELLED").set("cancelReason", e.getReason().name());
                 if (e.getCustomerId() != null) { // v2; em v1 o cliente vem do OrderCreated
                   u.set("customerId", e.getCustomerId());
                 }
-              });
+              },
+              status(OrderStatus.CANCELLED).also(u -> u.set("cancelReason", e.getReason().name())));
       case RefundRequested e ->
-          payment(
+          fact(
               e.getOrderId(),
               e.getEventId(),
               "RefundRequested",
               e.getOccurredAt(),
-              "REFUND_REQUESTED");
+              payment("REFUND_REQUESTED", 2));
       case PaymentCompleted e ->
-          payment(
-              e.getOrderId(), e.getEventId(), "PaymentCompleted", e.getOccurredAt(), "COMPLETED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "PaymentCompleted",
+              e.getOccurredAt(),
+              payment("COMPLETED", 1));
       case PaymentFailed e ->
-          payment(e.getOrderId(), e.getEventId(), "PaymentFailed", e.getOccurredAt(), "FAILED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "PaymentFailed",
+              e.getOccurredAt(),
+              payment("FAILED", 1));
       case PaymentRefunded e ->
-          payment(e.getOrderId(), e.getEventId(), "PaymentRefunded", e.getOccurredAt(), "REFUNDED");
+          fact(
+              e.getOrderId(),
+              e.getEventId(),
+              "PaymentRefunded",
+              e.getOccurredAt(),
+              payment("REFUNDED", 3));
       case null, default -> {}
     }
   }
 
-  // shortcut: o status é o do último evento aplicado; um evento antigo reprocessado da DLT depois
-  // de
-  // eventos mais novos regride o status até o próximo evento. Guardar a versão do agregado no
-  // evento
-  // resolveria (como no search).
-  private void status(String orderId, String eventId, String type, Instant at, String status) {
-    apply(orderId, eventId, type, at, u -> u.set("status", status));
+  /**
+   * Mudança de status que só avança: aplica se o rank atual for menor. Assim um evento antigo que
+   * chega tarde (replay da DLT, ou outro tópico fora de ordem) entra na timeline sem regredir o
+   * status.
+   */
+  record Advance(String field, String value, int rank, Consumer<Update> extra) {
+    Advance also(Consumer<Update> more) {
+      return new Advance(field, value, rank, extra.andThen(more));
+    }
   }
 
-  private void payment(String orderId, String eventId, String type, Instant at, String status) {
-    apply(orderId, eventId, type, at, u -> u.set("paymentStatus", status));
+  /** Ordem do enum = ordem da máquina de estados (garantido em OrderStateMachineTest). */
+  static Advance status(OrderStatus status) {
+    return new Advance("status", status.name(), status.ordinal(), u -> {});
   }
 
+  /** Pagamento: COMPLETED|FAILED (1) → REFUND_REQUESTED (2) → REFUNDED (3). */
+  static Advance payment(String status, int rank) {
+    return new Advance("paymentStatus", status, rank, u -> {});
+  }
+
+  private void fact(String orderId, String eventId, String type, Instant at, Advance advance) {
+    apply(orderId, eventId, type, at, u -> {}, advance);
+  }
+
+  /**
+   * Dois passos, cada um idempotente: (1) registra o fato na timeline, só se o eventId é novo; (2)
+   * avança o status, só se o rank é maior. Se o processo cair entre os dois, a reentrega pula o (1)
+   * e refaz o (2).
+   */
   private void apply(
-      String orderId, String eventId, String type, Instant at, Consumer<Update> effect) {
+      String orderId,
+      String eventId,
+      String type,
+      Instant at,
+      Consumer<Update> facts,
+      Advance advance) {
     Query notYetApplied = query(where("_id").is(orderId).and("timeline.eventId").ne(eventId));
-    var update = new Update();
-    effect.accept(update);
-    update
+    var record = new Update();
+    facts.accept(record);
+    record
         .max("updatedAt", at)
         .push("timeline")
         .sort(Sort.by("at"))
         .each(new OrderHistory.Entry(eventId, type, at));
     try {
-      mongo.upsert(notYetApplied, update, OrderHistory.COLLECTION);
+      mongo.upsert(notYetApplied, record, OrderHistory.COLLECTION);
     } catch (DuplicateKeyException e) {
       // o documento existe e não casou: ou o evento já foi aplicado (no-op abaixo) ou outro upsert
       // criou o documento entre a busca e a inserção (o update abaixo aplica)
-      mongo.updateFirst(notYetApplied, update, OrderHistory.COLLECTION);
+      mongo.updateFirst(notYetApplied, record, OrderHistory.COLLECTION);
     }
+
+    String rankField = advance.field() + "Rank";
+    var forward = new Update().set(advance.field(), advance.value()).set(rankField, advance.rank());
+    advance.extra().accept(forward);
+    mongo.updateFirst(
+        query(where("_id").is(orderId).and(rankField).not().gte(advance.rank())),
+        forward,
+        OrderHistory.COLLECTION);
   }
 }

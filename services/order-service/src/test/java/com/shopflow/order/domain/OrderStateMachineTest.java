@@ -187,4 +187,16 @@ class OrderStateMachineTest {
       default -> e.getClass().getSimpleName();
     };
   }
+
+  /** A projeção do histórico (OrderHistoryProjection) usa a ordem do enum como "só avança". */
+  @Test
+  void everyTransitionMovesForwardInEnumOrder() {
+    for (OrderStatus from : OrderStatus.values()) {
+      for (OrderStatus to : OrderStatus.values()) {
+        if (from.canMoveTo(to)) {
+          assertThat(to.ordinal()).as(from + " → " + to).isGreaterThan(from.ordinal());
+        }
+      }
+    }
+  }
 }

@@ -64,6 +64,10 @@ check "prometheus ready" curl -fs localhost:19090/-/ready
 check "grafana health" curl -fs localhost:13000/api/health
 check "grafana com datasources Prometheus e Jaeger" bash -c \
   "curl -fs -u admin:admin localhost:13000/api/datasources | grep -q '\"uid\":\"prometheus\"' && curl -fs -u admin:admin localhost:13000/api/datasources | grep -q '\"uid\":\"jaeger\"'"
+check "grafana com o dashboard de lag e CDC" bash -c "curl -fs localhost:13000/api/dashboards/uid/shopflow-kafka > /dev/null"
+check "prometheus: todos os alvos (serviços, kafka, slots) up" bash -c \
+  "curl -fs localhost:19090/api/v1/targets | python3 -c 'import json,sys; t=json.load(sys.stdin)[\"data\"][\"activeTargets\"]; sys.exit(0 if len(t) >= 14 and all(x[\"health\"] == \"up\" for x in t) else 1)'"
+check "regras de alerta carregadas" bash -c "curl -fs localhost:19090/api/v1/rules | grep -q ConsumerLagAlto"
 
 echo "Fluxo catalog → outbox → Debezium → Kafka → search"
 for _ in $(seq 1 30); do [ "$(dc ps -a debezium-init --format '{{.State}}')" = exited ] && break; sleep 2; done

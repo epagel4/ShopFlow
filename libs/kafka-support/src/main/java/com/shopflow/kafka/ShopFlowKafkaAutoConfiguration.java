@@ -1,5 +1,8 @@
 package com.shopflow.kafka;
 
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -34,8 +37,16 @@ public class ShopFlowKafkaAutoConfiguration {
   @ConditionalOnBean(type = "org.springframework.jdbc.core.JdbcTemplate")
   static class OutboxConfiguration {
     @Bean
-    OutboxWriter outboxWriter(JdbcTemplate jdbc, KafkaProperties kafka) {
-      return new OutboxWriter(jdbc, kafka.getProperties());
+    OutboxWriter outboxWriter(
+        JdbcTemplate jdbc,
+        KafkaProperties kafka,
+        ObjectProvider<Tracer> tracer,
+        ObjectProvider<Propagator> propagator) {
+      return new OutboxWriter(
+          jdbc,
+          kafka.getProperties(),
+          tracer.getIfAvailable(() -> Tracer.NOOP),
+          propagator.getIfAvailable(() -> Propagator.NOOP));
     }
 
     @Bean

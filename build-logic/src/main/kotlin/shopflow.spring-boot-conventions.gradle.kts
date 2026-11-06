@@ -5,6 +5,11 @@ plugins {
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // Observabilidade: traces OTLP (Micrometer Tracing → OpenTelemetry) e métricas Prometheus.
+    // O exporter só é criado com management.otlp.tracing.endpoint definido (compose); testes não exportam.
+    implementation("io.micrometer:micrometer-tracing-bridge-otel")
+    implementation("io.opentelemetry:opentelemetry-exporter-otlp")
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.awaitility:awaitility")

@@ -11,6 +11,7 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 - [Saga do pedido](docs/saga.md): diagramas de sequência do caminho feliz e das compensações
 - [Resiliência](docs/resilience.md): Resilience4j, Toxiproxy e chaos test com invariantes
 - [Contract testing e CI](docs/contract-testing.md): Pact order → inventory/payment, pipeline que falha em quebra de contrato
+- [Observabilidade](docs/observability.md): trace único do gateway ao payment atravessando a outbox, dashboard de lag e CDC
 - [Evolução de schema](docs/schema-evolution.md): `OrderCancelled` v1 → v2 sem quebrar consumidores antigos
 - ADRs:
   - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
@@ -50,6 +51,7 @@ Imagens: build multi-stage com JRE gerada por jlink sobre Alpine e usuário não
 docker compose up -d          # sobe tudo (sem --wait: ele trata a saída dos *-init como falha)
 infra/smoke-test.sh           # sobe e verifica cada componente e os fluxos ponta a ponta
 python3 infra/chaos_test.py   # derruba um serviço por vez e verifica que nenhum pedido fica inconsistente
+python3 infra/trace_check.py  # um checkout vira um único trace no Jaeger, do gateway ao payment
 docker compose down -v        # derruba e apaga os volumes
 ```
 
@@ -69,7 +71,9 @@ Portas de host que colidem com outros projetos locais usam +10000. Dentro da red
 | MailHog | SMTP `1025`, UI http://localhost:8025 | |
 | Jaeger | UI http://localhost:26686, OTLP `24317` (gRPC) / `24318` (HTTP) | |
 | Prometheus | http://localhost:19090 | |
-| Grafana | http://localhost:13000 | admin/admin; datasources Prometheus e Jaeger provisionados |
+| Grafana | http://localhost:13000 | admin/admin; dashboard *ShopFlow — consumo, lag e CDC* |
+| kafka-exporter | http://localhost:19308/metrics | lag por grupo de consumo |
+| postgres-exporter | http://localhost:19187/probe?target=postgres-order:5432/postgres&auth_module=shopflow | slots de replicação do Debezium |
 | **api-gateway** | http://localhost:8100 | entrada pública: `/api/**` |
 | catalog-service | http://localhost:8101 | |
 | inventory-service | http://localhost:8102 | |

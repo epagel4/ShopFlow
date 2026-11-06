@@ -1,8 +1,52 @@
 global:
-  scrape_interval: 15s
+  scrape_interval: 10s
+  evaluation_interval: 10s
 
-# Os jobs dos serviços (actuator/prometheus) e o exportador de lag entram nas fases em que forem criados.
+rule_files: ["/etc/prometheus/alerts.yml"]
+
 scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # Spring Boot Actuator (Micrometer): HTTP, JVM, Resilience4j, listeners Kafka
+  - job_name: services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - api-gateway:8100
+          - catalog-service:8101
+          - inventory-service:8102
+          - cart-service:8103
+          - order-service:8104
+          - payment-service:8105
+          - notification-service:8106
+          - search-service:8107
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: "([^:]+):.*"
+        target_label: service
+
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  # um alvo por banco com outbox; o exporter conecta em cada um via /probe
+  - job_name: postgres-cdc
+    metrics_path: /probe
+    params:
+      auth_module: [shopflow]
+    static_configs:
+      - targets:
+          - postgres-catalog:5432/postgres # slots são do cluster; qualquer banco serve
+          - postgres-inventory:5432/postgres
+          - postgres-order:5432/postgres
+          - postgres-payment:5432/postgres
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        regex: "postgres-([^:]+):.*"
+        target_label: database
+      - target_label: __address__
+        replacement: postgres-exporter:9187

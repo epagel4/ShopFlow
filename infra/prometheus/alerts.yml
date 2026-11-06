@@ -1,0 +1,27 @@
+# Sem Alertmanager no ambiente local: os alertas aparecem em http://localhost:19090/alerts e no Grafana.
+groups:
+  - name: shopflow
+    rules:
+      - alert: ConsumerLagAlto
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 100
+        for: 2m
+        annotations:
+          summary: "{{ $labels.consumergroup }} está {{ $value }} mensagens atrás em {{ $labels.topic }}"
+
+      - alert: MensagensNoDLT
+        expr: sum by (topic) (kafka_topic_partition_current_offset{topic=~".*\\.DLT"} - kafka_topic_partition_oldest_offset{topic=~".*\\.DLT"}) > 0
+        annotations:
+          summary: "{{ $value }} mensagens em {{ $labels.topic }}: replay por /admin/dlt"
+
+      # Debezium parado: o slot segura WAL e o disco do Postgres enche
+      - alert: SlotDeReplicacaoRetendoWal
+        expr: (pg_replication_slot_slot_current_wal_lsn - pg_replication_slot_slot_confirmed_flush_lsn) > 100 * 1024 * 1024
+        for: 5m
+        annotations:
+          summary: "slot {{ $labels.slot_name }} ({{ $labels.database }}) retém {{ $value | humanize1024 }}B de WAL"
+
+      - alert: CircuitBreakerAberto
+        expr: resilience4j_circuitbreaker_state{state="open"} == 1
+        for: 1m
+        annotations:
+          summary: "circuito {{ $labels.name }} aberto em {{ $labels.service }}"

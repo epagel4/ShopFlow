@@ -13,6 +13,10 @@ O modelo de escrita do pedido (Postgres, agregado `Order` com máquina de estado
 - **Grupo de consumo próprio** (`order-history`), independente do grupo da saga. Uma projeção lenta ou quebrada não atrasa a saga, e a projeção pode ser **reconstruída do zero** apagando a coleção e resetando o offset do grupo.
 - **Idempotência no próprio documento:** o update só casa se o `eventId` ainda não está na `timeline`, e grava o efeito junto com o `eventId` numa operação atômica de documento. Não precisa de tabela `processed_message` nem de transação distribuída.
 - A **timeline é ordenada por `occurredAt`** (`$push` com `$sort`), porque eventos de dois tópicos chegam sem ordem relativa entre si.
+- **O status só avança.** Cada status tem um rank e o update só casa se o rank gravado for menor; um evento atrasado (replay da DLT, ou de outro tópico) entra na timeline sem regredir o status.
+  - Pedido: a ordem do enum `OrderStatus` (CREATED < RESERVED < PAID < SHIPPED < DELIVERED < CANCELLED). `OrderStateMachineTest` garante que toda transição permitida avança nessa ordem, então mudar a máquina de estados sem respeitar isso quebra o build.
+  - Pagamento: COMPLETED/FAILED < REFUND_REQUESTED < REFUNDED. Os fatos vêm de dois agregados (order e payment), cujas versões não são comparáveis; o ciclo de vida do pagamento é.
+  - Por que não a versão do agregado nos eventos (como catalog → search): exigiria evoluir os 7 schemas de pedido e ainda não resolveria a mistura de pedido e pagamento.
 - **Query:** `GET /orders` (header `X-Customer-Id`), exposto pelo gateway como `GET /api/orders`. O `POST /orders` continua interno.
 - **Mongo fora do ar** segura a partição e retenta até voltar, em vez de mandar os eventos ao DLT; a regra vale para qualquer banco, na `libs/kafka-support`.
 
@@ -31,4 +35,4 @@ Um serviço separado só faria sentido se outra equipe fosse dona da leitura ou 
 
 - **Consistência eventual:** logo após o checkout, o pedido pode ainda não aparecer em `GET /api/orders`. O `GET /api/orders/{id}` (lado de escrita) é a leitura imediata. O chaos test (invariante 7) verifica que o histórico converge para o estado da escrita e do payment depois de falhas.
 - Um documento pode existir sem `customerId` por um instante, quando um evento de pagamento chega antes do `OrderCreated`.
-- Limitação conhecida: o status é o do último evento de pedido aplicado. Reprocessar da DLT um evento antigo depois de eventos mais novos regride o status até o próximo evento. A correção é carregar a versão do agregado nos eventos de pedido, como o catalog faz para o search.
+- Fato e status são gravados em dois updates, cada um idempotente: se o processo cair entre eles, a reentrega pula o fato (eventId já na timeline) e refaz o avanço de status.
