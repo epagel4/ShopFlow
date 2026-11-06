@@ -306,7 +306,8 @@ class InventoryIT {
             UUID.randomUUID().toString(),
             Instant.now(),
             cancelled.toString(),
-            CancellationReason.PAYMENT_FAILED));
+            CancellationReason.PAYMENT_FAILED,
+            null)); // v1: sem customerId
     assertThat(awaitEvents(cancelled, 2))
         .extracting(r -> eventType(r))
         .containsExactly("StockReserved", "StockReservationReleased");

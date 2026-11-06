@@ -11,11 +11,13 @@ Marketplace orientado a eventos: microsserviços com DDD, saga coreografada, out
 - [Saga do pedido](docs/saga.md): diagramas de sequência do caminho feliz e das compensações
 - [Resiliência](docs/resilience.md): Resilience4j, Toxiproxy e chaos test com invariantes
 - [Contract testing e CI](docs/contract-testing.md): Pact order → inventory/payment, pipeline que falha em quebra de contrato
+- [Evolução de schema](docs/schema-evolution.md): `OrderCancelled` v1 → v2 sem quebrar consumidores antigos
 - ADRs:
   - [0001 — Decomposição](docs/adr/0001-decomposicao-em-bounded-contexts.md)
   - [0002 — Outbox com CDC](docs/adr/0002-outbox-com-cdc.md)
   - [0003 — Avro vs JSON](docs/adr/0003-avro-vs-json.md)
   - [0004 — Coreografia vs orquestração](docs/adr/0004-coreografia-vs-orquestracao.md)
+  - [0005 — CQRS: histórico em Mongo](docs/adr/0005-cqrs-historico-em-mongo.md)
 
 ## Estrutura
 

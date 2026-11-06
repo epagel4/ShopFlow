@@ -95,6 +95,15 @@ public class GatewayApplication {
                 r.path("/api/cart", "/api/cart/**")
                     .filters(f -> limited.apply(f.stripPrefix(1)))
                     .uri(cart))
+        // histórico do cliente (read model CQRS); só GET: POST /orders segue interno
+        .route(
+            "order-history",
+            r ->
+                r.method(HttpMethod.GET)
+                    .and()
+                    .path("/api/orders")
+                    .filters(f -> limited.apply(f.stripPrefix(1)))
+                    .uri(order))
         .route(
             "order-get",
             r ->

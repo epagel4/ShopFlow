@@ -30,7 +30,7 @@ O Protobuf seria equivalente aqui. O Avro ganhou pela integração mais madura c
 
 ## Consequências
 
-- Quebrar um contrato falha na hora de publicar: o registry responde 409 (verificado em `infra/smoke-test.sh`). O teste de evolução sem derrubar consumidores antigos vem na Fase 8.
+- Quebrar um contrato falha na hora de publicar: o registry responde 409 (verificado em `infra/smoke-test.sh`). A evolução v1 → v2 do `OrderCancelled`, com produtores e consumidores das duas versões, está demonstrada e testada em [schema-evolution.md](../schema-evolution.md).
 - As mensagens não são legíveis com `kafka-console-consumer`; é preciso usar `kafka-avro-console-consumer` ou o endpoint `/admin/dlt`.
 - O registry vira dependência de tempo de execução, embora com cache local de schemas no cliente.
 - `contracts/avro` é compartilhado no monorepo por conveniência de build. A fonte de verdade em produção é o registry, e cada consumidor declara o schema que sabe ler.

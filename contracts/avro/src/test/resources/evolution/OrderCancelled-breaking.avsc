@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "OrderCancelled",
+  "namespace": "com.shopflow.contracts.order",
+  "doc": "Evolução errada: customerId obrigatório, sem default. O consumidor novo não sabe ler eventos v1.",
+  "fields": [
+    {"name": "eventId", "type": "string"},
+    {"name": "occurredAt", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "orderId", "type": "string"},
+    {"name": "reason", "type": {"type": "enum", "name": "CancellationReason",
+      "symbols": ["OUT_OF_STOCK", "PAYMENT_FAILED", "RESERVATION_EXPIRED", "STOCK_UNAVAILABLE", "CUSTOMER_REQUEST", "OTHER"],
+      "default": "OTHER"}},
+    {"name": "customerId", "type": "string"}
+  ]
+}

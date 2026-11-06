@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.ToxiproxyContainer;
@@ -75,6 +76,10 @@ public final class Containers {
         .withUsername("shopflow")
         .withPassword("shopflow")
         .withCommand("postgres", "-c", "wal_level=logical");
+  }
+
+  public static MongoDBContainer mongo() {
+    return new MongoDBContainer("mongo:7.0.14").withNetwork(NETWORK);
   }
 
   public static ElasticsearchContainer elasticsearch() {

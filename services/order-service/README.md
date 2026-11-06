@@ -2,6 +2,11 @@
 
 Bounded context **Order** (core): dono do estado do pedido e da [saga coreografada](../../docs/saga.md). Publica no tópico `order.order` (chave = `orderId`) via outbox + Debezium. Consome `inventory.stock` e `payment.payment`.
 
+Tem dois lados (CQRS, [ADR-0005](../../docs/adr/0005-cqrs-historico-em-mongo.md)):
+
+- **Escrita:** Postgres, agregado `Order`, saga.
+- **Leitura:** histórico do cliente no MongoDB, mantido pela projeção `history.OrderHistoryProjection` (grupo de consumo `order-history`, lê `order.order` e `payment.payment`).
+
 ## Máquina de estados
 
 Tabela explícita de transições em [`OrderStatus`](src/main/java/com/shopflow/order/domain/OrderStatus.java), com as reações no agregado [`Order`](src/main/java/com/shopflow/order/domain/Order.java):
@@ -25,6 +30,7 @@ CANCELLED + PaymentCompleted atrasado ──▶ RefundRequested
 | Método | Caminho | Quem chama | Respostas |
 |---|---|---|---|
 | POST | `/orders` | **interno** (cart-service): `X-Customer-Id`, `Idempotency-Key`, `{items:[{productId,name,quantity,unitPriceCents}]}` | 201, 409 (pré-checagem sem estoque ou chave de outro cliente), 400 |
+| GET | `/orders` | cliente (`X-Customer-Id`), via gateway `GET /api/orders` | 200: até 50 pedidos do cliente, mais recentes primeiro, com itens, `paymentStatus` e `timeline` (**read model Mongo, eventualmente consistente**) |
 | GET | `/orders/{id}` | cliente (`X-Customer-Id`) | 200; 404 se o pedido não é do cliente |
 | POST | `/orders/{id}/cancel` | cliente | 200 (`REFUND_REQUESTED` se já pago), 409 após SHIPPED |
 | GET | `/admin/orders/{id}` | ops | 200 |
@@ -47,7 +53,7 @@ Detalhes e provas em [docs/resilience.md](../../docs/resilience.md).
 ```
 
 - `OrderStateMachineTest`: **matriz completa** (6 estados × 9 gatilhos), mais ciclo de estorno, estorno tardio único e validação.
-- `OrderSagaIT` (Testcontainers: Postgres, Kafka, Schema Registry e Debezium; o inventory é um stub HTTP). Os eventos de inventory e payment são injetados no Kafka. Cenários:
+- `OrderSagaIT` (Testcontainers: Postgres, Kafka, Schema Registry, Debezium e Mongo; o inventory é um stub HTTP). Também verifica a projeção: timeline completa, duplicata aplicada uma vez, isolamento por cliente e `OrderCancelled` v2 com `customerId`. Os eventos de inventory e payment são injetados no Kafka. Cenários:
   - caminho feliz até DELIVERED;
   - sem estoque;
   - pagamento recusado;

@@ -99,13 +99,29 @@ class NotificationIT {
     send(
         order,
         new OrderCancelled(
-            id(), Instant.now(), order.toString(), CancellationReason.PAYMENT_FAILED));
+            id(), Instant.now(), order.toString(), CancellationReason.PAYMENT_FAILED, null));
     send(order, new PaymentRefunded(id(), Instant.now(), order.toString(), id(), 5_013L));
 
     await().atMost(Duration.ofSeconds(30)).until(() -> bodies(customer).size() == 3);
     assertThat(String.join("\n", bodies(customer)))
         .contains("pagamento recusado")
         .contains("R$ 50,13");
+  }
+
+  @Test
+  void cancellationV2CarriesTheCustomerWithoutLookup() {
+    UUID customer = UUID.randomUUID();
+    UUID order = UUID.randomUUID(); // sem OrderCreated: o e-mail depende só do campo novo
+    send(
+        order,
+        new OrderCancelled(
+            id(),
+            Instant.now(),
+            order.toString(),
+            CancellationReason.OUT_OF_STOCK,
+            customer.toString()));
+    await().atMost(Duration.ofSeconds(30)).until(() -> bodies(customer).size() == 1);
+    assertThat(bodies(customer).get(0)).contains("produto sem estoque");
   }
 
   @Test

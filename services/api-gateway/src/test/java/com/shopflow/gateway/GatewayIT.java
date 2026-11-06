@@ -86,6 +86,7 @@ class GatewayIT {
     call(HttpMethod.POST, "/api/cart/checkout", customer);
     call(HttpMethod.GET, "/api/stock/p1", customer);
     call(HttpMethod.POST, "/api/orders/" + ORDER + "/cancel", customer);
+    call(HttpMethod.GET, "/api/orders", customer);
 
     var seen =
         STUB.requests.stream()
@@ -99,7 +100,8 @@ class GatewayIT {
             "PUT /cart/items/p1",
             "POST /cart/checkout",
             "GET /stock/p1",
-            "POST /orders/" + ORDER + "/cancel");
+            "POST /orders/" + ORDER + "/cancel",
+            "GET /orders");
   }
 
   @Test

@@ -12,6 +12,7 @@ As rotas formam uma **lista explícita** do que é público. Não há um `/**` p
 | `GET /api/search` | search `/search` | |
 | `/api/stock/**` | inventory `/stock/**` | |
 | `/api/cart`, `/api/cart/**` | cart `/cart/**` | Inclui `POST /api/cart/checkout` |
+| `GET /api/orders` | order | Histórico do cliente (read model Mongo) |
 | `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` | order | |
 | `GET /api/orders/{id}/summary` | agregação local | Pedido + pagamento |
 

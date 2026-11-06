@@ -8,6 +8,9 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:15434/orders}
     username: ${DB_USER:shopflow}
     password: ${DB_PASSWORD:shopflow}
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/orders}
   jpa:
     open-in-view: false
     hibernate:
@@ -30,6 +33,8 @@ spring:
         spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
 
 order:
+  history:
+    enabled: true # projeção CQRS (Mongo); grupo de consumo próprio: order-history
   inventory-url: ${INVENTORY_URL:http://localhost:8102}
   inventory-timeout: PT1S # pré-checagem é otimização: timeout curto
   payment-url: ${PAYMENT_URL:http://localhost:8105}

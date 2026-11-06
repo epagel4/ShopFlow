@@ -9,10 +9,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.util.backoff.ExponentialBackOff;
 
 /**
  * Outbox e deduplicação para quem tem JDBC; retry + DLT + endpoint admin para quem consome (tem
@@ -59,7 +63,25 @@ public class ShopFlowKafkaAutoConfiguration {
       backOff.setMultiplier(2.0);
       backOff.setMaxInterval(10_000);
       // erros não-retentáveis (desserialização, conversão) vão direto ao DLT
-      return new DefaultErrorHandler(publisher.recoverer(), backOff);
+      var handler = new DefaultErrorHandler(publisher.recoverer(), backOff);
+      // banco/Mongo fora do ar não é defeito da mensagem: segura a partição e tenta até voltar, em
+      // vez de esvaziar o tópico para o DLT durante a queda
+      var untilBack = new ExponentialBackOff(initialIntervalMs, 2.0);
+      untilBack.setMaxInterval(10_000);
+      handler.setBackOffFunction(
+          (record, ex) -> isInfrastructureFailure(ex) ? untilBack : null); // null = backOff padrão
+      return handler;
+    }
+
+    static boolean isInfrastructureFailure(Throwable ex) {
+      for (Throwable t = ex; t != null; t = t.getCause()) {
+        if (t instanceof DataAccessResourceFailureException
+            || t instanceof TransientDataAccessException
+            || t instanceof CannotCreateTransactionException) {
+          return true;
+        }
+      }
+      return false;
     }
 
     @Bean

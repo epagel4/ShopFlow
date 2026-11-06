@@ -4,7 +4,7 @@ Chaos test do ShopFlow: derruba um serviço por vez com pedidos em andamento, re
 nenhum pedido ficou inconsistente.
 
 Uso (na raiz do repo, com o Docker de pé):  python3 infra/chaos_test.py [vítima ...]
-Sem argumentos, derruba em sequência: inventory, payment, order, notification, debezium e kafka.
+Sem argumentos, derruba em sequência: inventory, payment, order, notification, mongo, debezium e kafka.
 
 Invariantes verificadas ao final:
   1. todo pedido termina em PAID ou CANCELLED (nada preso em CREATED/RESERVED);
@@ -14,7 +14,9 @@ Invariantes verificadas ao final:
   3. pedido com preço ...13 cancela por PAYMENT_FAILED; os demais terminam PAID;
   4. estoque de cada produto: onHand = inicial - vendido, reserved = 0;
   5. nenhum DLT com mensagens (nada desviado para tratamento manual);
-  6. cada pedido gerou o e-mail "Recebemos seu pedido".
+  6. cada pedido gerou o e-mail "Recebemos seu pedido";
+  7. o histórico do cliente (read model no Mongo, via GET /api/orders) converge para o mesmo status do
+     pedido e para o status do pagamento no payment-service.
 """
 import json
 import subprocess
@@ -30,7 +32,7 @@ INVENTORY = "http://localhost:8102"
 PAYMENT = "http://localhost:8105"
 CONNECT = "http://localhost:8083"
 MAILHOG = "http://localhost:8025"
-VICTIMS = ["inventory-service", "payment-service", "order-service", "notification-service", "debezium", "kafka"]
+VICTIMS = ["inventory-service", "payment-service", "order-service", "notification-service", "mongo", "debezium", "kafka"]
 INITIAL_STOCK = 500
 OUTAGE_SECONDS = 15
 
@@ -174,12 +176,30 @@ def main(victims):
             violations.append(f"estoque {kind}: onHand={stock['onHand']} (esperado {expected}) reserved={stock['reserved']}")
 
     for svc, port, topic in (("order", 8104, "inventory.stock"), ("order", 8104, "payment.payment"),
+                             ("order", 8104, "order.order"),  # projeção do histórico
                              ("inventory", 8102, "order.order"), ("payment", 8105, "order.order"),
                              ("notification", 8106, "order.order"), ("cart", 8103, "order.order")):
         _, dead = http("GET", f"http://localhost:{port}/admin/dlt/{topic}.DLT")
         mine = [d for d in (dead or []) if any(d.get("key") == o[0] for o in orders)]
         if mine:
             violations.append(f"{len(mine)} mensagens de {topic} no DLT do {svc}")
+
+    def history(oid, customer):
+        _, mine = http("GET", f"{GATEWAY}/api/orders", None, {"X-Customer-Id": customer})
+        return next((h for h in (mine or []) if h.get("orderId") == oid), {})
+
+    def projected(oid, customer):
+        h = history(oid, customer)
+        payment = http("GET", f"{PAYMENT}/payments/{oid}")[1] or {}
+        return h.get("status") == view(oid).get("status") and h.get("paymentStatus") == payment.get("status")
+
+    # eventualmente consistente: espera a projeção alcançar a escrita
+    wait_until("histórico (Mongo) alcançar a escrita", lambda: all(projected(o[0], o[1]) for o in orders), timeout=120)
+    for oid, customer, *_ in orders:
+        if not projected(oid, customer):
+            h = history(oid, customer)
+            violations.append(f"pedido {oid[:8]}: histórico {h.get('status')}/{h.get('paymentStatus')} "
+                              f"≠ escrita {view(oid).get('status')}")
 
     for oid, customer, *_ in orders:
         _, found = http("GET", f"{MAILHOG}/api/v2/search?kind=to&query={customer}@clientes.shopflow.dev")

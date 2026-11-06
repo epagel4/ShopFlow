@@ -61,6 +61,7 @@ public class NotificationListener {
                     UUID.fromString(e.getCustomerId()));
                 send(
                     e.getOrderId(),
+                    e.getCustomerId(),
                     "Recebemos seu pedido",
                     "Total: %s. Avisaremos quando o pagamento for confirmado."
                         .formatted(brl(e.getTotalCents())));
@@ -69,17 +70,22 @@ public class NotificationListener {
           once(
               e.getEventId(),
               () ->
-                  send(e.getOrderId(), "Pagamento confirmado", "Seu pedido está sendo preparado."));
+                  send(
+                      e.getOrderId(),
+                      null,
+                      "Pagamento confirmado",
+                      "Seu pedido está sendo preparado."));
       case OrderShipped e ->
           once(
               e.getEventId(),
-              () -> send(e.getOrderId(), "Pedido enviado", "Seu pedido saiu para entrega."));
+              () -> send(e.getOrderId(), null, "Pedido enviado", "Seu pedido saiu para entrega."));
       case OrderCancelled e ->
           once(
               e.getEventId(),
               () ->
                   send(
                       e.getOrderId(),
+                      e.getCustomerId(), // v2 traz o cliente; v1 (null) cai no lookup
                       "Pedido cancelado",
                       "Motivo: " + reason(e.getReason()) + "."));
       case PaymentRefunded e ->
@@ -88,6 +94,7 @@ public class NotificationListener {
               () ->
                   send(
                       e.getOrderId(),
+                      null,
                       "Estorno realizado",
                       "Devolvemos %s ao seu meio de pagamento."
                           .formatted(brl(e.getAmountCents()))));
@@ -102,7 +109,18 @@ public class NotificationListener {
     }
   }
 
-  private void send(String orderId, String subject, String body) {
+  /** {@code customerId} nulo: o evento não traz o cliente e ele vem do read model local. */
+  private void send(String orderId, String customerId, String subject, String body) {
+    String to = customerId != null ? customerId : customerOf(orderId);
+    var message = new SimpleMailMessage();
+    message.setFrom(from);
+    message.setTo(to + "@" + recipientDomain);
+    message.setSubject("[ShopFlow] " + subject + " — pedido " + orderId.substring(0, 8));
+    message.setText(body + "\n\nPedido: " + orderId);
+    mail.send(message);
+  }
+
+  private String customerOf(String orderId) {
     var customer =
         jdbc.queryForList(
             "select customer_id from order_customer where order_id = ?",
@@ -111,12 +129,7 @@ public class NotificationListener {
     if (customer.isEmpty()) { // OrderCreated vem antes na mesma partição; ausência é anomalia → DLT
       throw new IllegalStateException("cliente desconhecido para o pedido " + orderId);
     }
-    var message = new SimpleMailMessage();
-    message.setFrom(from);
-    message.setTo(customer.get(0) + "@" + recipientDomain);
-    message.setSubject("[ShopFlow] " + subject + " — pedido " + orderId.substring(0, 8));
-    message.setText(body + "\n\nPedido: " + orderId);
-    mail.send(message);
+    return customer.get(0).toString();
   }
 
   private static String reason(CancellationReason r) {

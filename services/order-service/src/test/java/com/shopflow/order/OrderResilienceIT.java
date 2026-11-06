@@ -57,7 +57,8 @@ import org.testcontainers.lifecycle.Startables;
       "resilience4j.bulkhead.instances.inventory.max-concurrent-calls=2",
       "resilience4j.bulkhead.instances.inventory.max-wait-duration=0",
       "order.reconciliation.interval=PT1H", // o teste dispara o job
-      "order.reconciliation.stuck-after=PT0S"
+      "order.reconciliation.stuck-after=PT0S",
+      "order.history.enabled=false" // projeção CQRS coberta em OrderSagaIT
     })
 class OrderResilienceIT {
 

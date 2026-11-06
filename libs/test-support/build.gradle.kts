@@ -4,6 +4,7 @@ dependencies {
     api("org.testcontainers:testcontainers")
     api("org.testcontainers:kafka")
     api("org.testcontainers:postgresql")
+    api("org.testcontainers:mongodb")
     api("org.testcontainers:elasticsearch")
     api("org.testcontainers:toxiproxy")
     api("org.apache.kafka:kafka-clients")

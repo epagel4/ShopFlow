@@ -48,7 +48,13 @@ final class OrderEvents {
               eventId, now, orderId, o.getCustomerId().toString(), o.getTotalCents(), CURRENCY);
       case OrderEvent.Paid p -> new OrderPaid(eventId, now, orderId);
       case OrderEvent.Cancelled c ->
-          new OrderCancelled(eventId, now, orderId, CancellationReason.valueOf(c.reason().name()));
+          OrderCancelled.newBuilder()
+              .setEventId(eventId)
+              .setOccurredAt(now)
+              .setOrderId(orderId)
+              .setReason(CancellationReason.valueOf(c.reason().name()))
+              .setCustomerId(o.getCustomerId().toString())
+              .build();
       case OrderEvent.RefundRequested r ->
           new RefundRequested(eventId, now, orderId, r.amountCents());
       case OrderEvent.Shipped s -> new OrderShipped(eventId, now, orderId);

@@ -10,6 +10,7 @@ import com.shopflow.contracts.inventory.StockCommitted;
 import com.shopflow.contracts.inventory.StockReservationExpired;
 import com.shopflow.contracts.inventory.StockReservationFailed;
 import com.shopflow.contracts.inventory.StockReserved;
+import com.shopflow.contracts.order.OrderCancelled;
 import com.shopflow.contracts.order.OrderCreated;
 import com.shopflow.contracts.order.OrderReserved;
 import com.shopflow.contracts.payment.PaymentCompleted;
@@ -44,6 +45,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.lifecycle.Startables;
@@ -61,6 +63,7 @@ class OrderSagaIT {
   static final GenericContainer<?> REGISTRY = Containers.schemaRegistry(KAFKA);
   static final PostgreSQLContainer<?> POSTGRES = Containers.postgres("postgres-order", "orders");
   static final GenericContainer<?> DEBEZIUM = Containers.debezium(KAFKA);
+  static final MongoDBContainer MONGO = Containers.mongo();
 
   /** Stub do GET /availability do inventory. */
   static final Map<String, Integer> STOCK = new ConcurrentHashMap<>();
@@ -72,7 +75,7 @@ class OrderSagaIT {
   static boolean connectorRegistered;
 
   static {
-    Startables.deepStart(KAFKA, REGISTRY, POSTGRES, DEBEZIUM).join();
+    Startables.deepStart(KAFKA, REGISTRY, POSTGRES, DEBEZIUM, MONGO).join();
     try {
       inventory = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
       inventory.createContext(
@@ -102,6 +105,7 @@ class OrderSagaIT {
   @DynamicPropertySource
   static void props(DynamicPropertyRegistry r) {
     r.add("DB_URL", POSTGRES::getJdbcUrl);
+    r.add("MONGO_URI", () -> MONGO.getReplicaSetUrl("orders"));
     r.add("KAFKA_BOOTSTRAP", KAFKA::getBootstrapServers);
     r.add("SCHEMA_REGISTRY_URL", () -> Containers.httpUrl(REGISTRY, 8081));
     r.add("INVENTORY_URL", () -> "http://localhost:" + inventory.getAddress().getPort());
@@ -160,6 +164,21 @@ class OrderSagaIT {
                 "OrderDelivered"))
         .isNotNull();
     assertThat(created).isNotNull();
+
+    // lado de leitura (CQRS): a projeção no Mongo chega ao mesmo estado, com a timeline completa
+    var history = awaitHistory(customer, order, "DELIVERED");
+    assertThat(history)
+        .containsEntry("paymentStatus", "COMPLETED")
+        .containsEntry("totalCents", 3000);
+    assertThat(timeline(history))
+        .containsExactly(
+            "OrderCreated",
+            "OrderReserved",
+            "PaymentCompleted",
+            "OrderPaid",
+            "OrderShipped",
+            "OrderDelivered");
+    assertThat(history(UUID.randomUUID())).isEmpty(); // outro cliente não vê o pedido
   }
 
   @Test
@@ -180,13 +199,20 @@ class OrderSagaIT {
 
   @Test
   void paymentFailureCompensatesWithCancellation() {
-    UUID order = place(UUID.randomUUID(), 1, 1000);
+    UUID customer = UUID.randomUUID();
+    UUID order = place(customer, 1, 1000);
     sendStock(order, reserved(order));
     awaitStatus(order, "RESERVED");
     sendPayment(order, new PaymentFailed(id(), Instant.now(), order.toString(), id(), "recusado"));
     awaitStatus(order, "CANCELLED");
     assertThat(view(order)).containsEntry("cancelReason", "PAYMENT_FAILED");
     awaitEvents(order, "OrderCreated", "OrderReserved", "OrderCancelled");
+    // v2 do schema: o cancelamento já leva o cliente
+    assertThat(events.last(order, OrderCancelled.class).getCustomerId())
+        .isEqualTo(customer.toString());
+    assertThat(awaitHistory(customer, order, "CANCELLED"))
+        .containsEntry("cancelReason", "PAYMENT_FAILED")
+        .containsEntry("paymentStatus", "FAILED");
   }
 
   @Test
@@ -218,7 +244,8 @@ class OrderSagaIT {
 
   @Test
   void duplicateEventsDoNotDuplicateEffects() {
-    UUID order = place(UUID.randomUUID(), 1, 1000);
+    UUID customer = UUID.randomUUID();
+    UUID order = place(customer, 1, 1000);
     var event = reserved(order);
     sendStock(order, event);
     sendStock(order, event); // mesma mensagem reentregue
@@ -230,6 +257,16 @@ class OrderSagaIT {
     await().during(Duration.ofSeconds(3)).until(() -> events.typesFor(order).size() == 3);
     assertThat(events.typesFor(order))
         .containsExactly("OrderCreated", "OrderReserved", "OrderPaid");
+
+    // a projeção também recebeu o PaymentCompleted duas vezes e aplicou uma
+    var history = awaitHistory(customer, order, "PAID");
+    await()
+        .during(Duration.ofSeconds(2))
+        .until(() -> timeline(history(customer).get(0)).size() == 4);
+    // ordem da timeline = occurredAt; aqui o pagamento foi emitido antes do OrderReserved
+    assertThat(timeline(history))
+        .containsExactlyInAnyOrder(
+            "OrderCreated", "OrderReserved", "PaymentCompleted", "OrderPaid");
   }
 
   @Test
@@ -363,6 +400,36 @@ class OrderSagaIT {
   @SuppressWarnings("unchecked")
   private Map<String, Object> view(UUID order) {
     return http.getForObject("/admin/orders/{id}", Map.class, order);
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<Map<String, Object>> history(UUID customer) {
+    var headers = new HttpHeaders();
+    headers.set("X-Customer-Id", customer.toString());
+    return http.exchange("/orders", HttpMethod.GET, new HttpEntity<>(headers), List.class)
+        .getBody();
+  }
+
+  private Map<String, Object> awaitHistory(UUID customer, UUID order, String status) {
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .until(
+            () ->
+                history(customer).stream()
+                    .anyMatch(
+                        h ->
+                            order.toString().equals(h.get("orderId"))
+                                && status.equals(h.get("status"))));
+    return history(customer).stream()
+        .filter(h -> order.toString().equals(h.get("orderId")))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<String> timeline(Map<String, Object> history) {
+    return ((List<Map<String, Object>>) history.get("timeline"))
+        .stream().map(e -> (String) e.get("type")).toList();
   }
 
   private void awaitStatus(UUID order, String status) {

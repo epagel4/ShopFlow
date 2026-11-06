@@ -285,11 +285,13 @@ services:
     build: { context: ., dockerfile: services/order-service/Dockerfile }
     depends_on:
       postgres-order: { condition: service_healthy }
+      mongo: { condition: service_healthy }
       schema-registry: { condition: service_healthy }
       kafka-init: { condition: service_completed_successfully }
     environment:
       SERVER_PORT: 8104
       DB_URL: jdbc:postgresql://postgres-order:5432/orders
+      MONGO_URI: mongodb://mongo:27017/orders
       KAFKA_BOOTSTRAP: kafka:29092
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
       INVENTORY_URL: http://inventory-service:8102

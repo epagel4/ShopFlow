@@ -31,6 +31,7 @@ O fallback fica no `@Retry`, que é o aspecto mais externo. No `@CircuitBreaker`
 |---|---|
 | Consumidor fora | As mensagens esperam no Kafka (offset não commitado). |
 | Erro ao processar | Retry com backoff exponencial (3 tentativas, de 500 ms até 10 s), depois `<tópico>.DLT`, com replay manual por `/admin/dlt`. |
+| Banco do consumidor fora (Postgres, Mongo) | Não é defeito da mensagem: retry **sem limite** (backoff até 10 s), segurando a partição até o banco voltar, em vez de esvaziar o tópico para o DLT. Erros de dado continuam com 3 tentativas e DLT. |
 | Debezium fora | A outbox acumula no Postgres (slot de replicação) e é publicada quando ele volta. |
 | Kafka fora | Producers do Connect e consumidores retentam. A outbox garante que nada se perde. |
 | Evento atrasado | Reconciliação no order (pedido parado em RESERVED consulta o payment) e TTL da reserva no inventory. |
@@ -42,7 +43,7 @@ O fallback fica no `@Retry`, que é o aspecto mais externo. No `@CircuitBreaker`
 | `OrderResilienceIT` (Toxiproxy) | Inventory com 3 s de latência, inventory fora, concorrência acima do bulkhead, payment fora na reconciliação | Pedido nunca falha por causa da pré-checagem. O circuito abre e responde em menos de 500 ms. O bulkhead rejeita e degrada. A reconciliação adia sem quebrar e depois aplica. Tudo se recupera sozinho. |
 | `CartResilienceIT` (Toxiproxy) | Catalog fora, catalog com 5 s de latência, order com 503 transitório | Carrinho continua legível. A escrita falha rápido. O timeout corta a lentidão. O checkout retenta com a mesma `Idempotency-Key`. |
 | `GatewayIT` | Payment lento, pedido de outro cliente, rajada de requisições, travessia de caminho | Resumo degradado, nenhum vazamento de dados de pagamento, 429 por cliente, 400 para `..` |
-| `infra/chaos_test.py` (Compose) | Derruba inventory, payment, order, notification, Debezium e Kafka, um por vez, com pedidos em andamento | **Nenhum pedido inconsistente** (ver as invariantes abaixo) |
+| `infra/chaos_test.py` (Compose) | Derruba inventory, payment, order, notification, Mongo, Debezium e Kafka, um por vez, com pedidos em andamento | **Nenhum pedido inconsistente** (ver as invariantes abaixo) |
 
 ### Invariantes do chaos test
 
@@ -52,10 +53,11 @@ O fallback fica no `@Retry`, que é o aspecto mais externo. No `@CircuitBreaker`
 4. O estoque de cada produto é o inicial menos o vendido, com `reserved = 0`.
 5. Os DLTs ficam vazios.
 6. Cada pedido gera o seu e-mail.
+7. O histórico do cliente (read model no Mongo, via `GET /api/orders`) converge para o status do pedido na escrita e para o status do pagamento no payment-service.
 
-Última execução: 34 pedidos (23 PAID e 11 CANCELLED por pagamento recusado), 6 vítimas, **0 inconsistências**. Com o order-service fora, o checkout responde 503 rápido e não cria pedido; com qualquer outra vítima fora, o checkout continua aceitando pedidos.
+Última execução: 40 pedidos (27 PAID e 13 CANCELLED por pagamento recusado), 7 vítimas, **0 inconsistências**. Com o order-service fora, o checkout responde 503 rápido e não cria pedido; com qualquer outra vítima fora, o checkout continua aceitando pedidos.
 
 ```bash
-python3 infra/chaos_test.py                    # todas as vítimas (~6 min)
+python3 infra/chaos_test.py                    # todas as vítimas (~7 min)
 python3 infra/chaos_test.py payment-service    # uma só
 ```

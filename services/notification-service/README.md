@@ -13,7 +13,7 @@ Generic subdomain (decisão #10): envia e-mails nos marcos do pedido. Consome `o
 ## Dados
 
 - `processed_message`: deduplicação por `eventId`.
-- `order_customer`: read model mínimo `orderId → customerId`. Só o `OrderCreated` traz o cliente; os outros eventos de pedido não. Como todos usam `orderId` como chave, chegam depois dele na mesma partição. Evento de pedido desconhecido é tratado como anomalia: retry e depois DLT.
+- `order_customer`: read model mínimo `orderId → customerId`. O `OrderCreated` traz o cliente, e o `OrderCancelled` passou a trazer na v2 do schema ([evolução](../../docs/schema-evolution.md)). Os outros eventos de pedido não trazem. Como todos usam `orderId` como chave, chegam depois dele na mesma partição. Evento de pedido desconhecido é tratado como anomalia: retry e depois DLT.
 
 Não há cadastro de clientes, então o destinatário é `<customerId>@clientes.shopflow.dev` (limitação conhecida).
 

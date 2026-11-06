@@ -9,6 +9,8 @@
     {"name": "orderId", "type": "string"},
     {"name": "reason", "type": {"type": "enum", "name": "CancellationReason",
       "symbols": ["OUT_OF_STOCK", "PAYMENT_FAILED", "RESERVATION_EXPIRED", "STOCK_UNAVAILABLE", "CUSTOMER_REQUEST", "OTHER"],
-      "default": "OTHER"}}
+      "default": "OTHER"}},
+    {"name": "customerId", "type": ["null", "string"], "default": null,
+      "doc": "v2: opcional com default, compatível BACKWARD e FORWARD. Ausente em eventos v1."}
   ]
 }
