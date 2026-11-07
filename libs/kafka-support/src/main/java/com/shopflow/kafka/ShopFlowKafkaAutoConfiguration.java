@@ -1,5 +1,6 @@
 package com.shopflow.kafka;
 
+import io.micrometer.observation.ObservationPredicate;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import org.springframework.beans.factory.ObjectProvider;
@@ -14,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.http.server.observation.ServerRequestObservationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -31,6 +33,21 @@ import org.springframework.util.backoff.ExponentialBackOff;
       "org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration"
     })
 public class ShopFlowKafkaAutoConfiguration {
+
+  /**
+   * Healthcheck do Docker e scrape do Prometheus batem em /actuator a cada poucos segundos; sem
+   * isso eles viram milhares de traces de um span e expulsam os traces da saga do Jaeger.
+   */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+  static class ActuatorObservationConfiguration {
+    @Bean
+    ObservationPredicate skipActuatorObservations() {
+      return (name, context) ->
+          !(context instanceof ServerRequestObservationContext request
+              && request.getCarrier().getRequestURI().startsWith("/actuator"));
+    }
+  }
 
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnClass(name = "org.springframework.jdbc.core.JdbcTemplate")

@@ -1,5 +1,6 @@
 package com.shopflow.gateway;
 
+import io.micrometer.observation.ObservationPredicate;
 import java.net.InetSocketAddress;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
@@ -12,6 +13,7 @@ import org.springframework.cloud.gateway.route.builder.GatewayFilterSpec;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.server.reactive.observation.ServerRequestObservationContext;
 import reactor.core.publisher.Mono;
 
 /**
@@ -27,6 +29,14 @@ public class GatewayApplication {
 
   public static void main(String[] args) {
     SpringApplication.run(GatewayApplication.class, args);
+  }
+
+  /** Healthcheck e scrape do Prometheus em /actuator não viram traces (encheriam o Jaeger). */
+  @Bean
+  ObservationPredicate skipActuatorObservations() {
+    return (name, context) ->
+        !(context instanceof ServerRequestObservationContext request
+            && request.getCarrier().getPath().value().startsWith("/actuator"));
   }
 
   @Bean

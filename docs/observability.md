@@ -43,7 +43,7 @@ api-gateway            http post                                       1693.2 ms
           cart-service           order.order receive                   ← limpa o carrinho
 ```
 
-27 spans, 6 serviços. A amostragem é 100% (`MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0` na compose), adequada para demo. O exporter OTLP só existe quando `MANAGEMENT_OTLP_TRACING_ENDPOINT` está definido, então os testes não exportam nada.
+27 spans, 6 serviços. A amostragem é 100% (`MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0` na compose), adequada para demo. O exporter OTLP só existe quando `MANAGEMENT_OTLP_TRACING_ENDPOINT` está definido, então os testes não exportam nada. Requisições a `/actuator` (healthcheck do Docker, scrape do Prometheus) não geram observação: um `ObservationPredicate` as descarta, senão viram milhares de traces de um span e o Jaeger em memória (`MEMORY_MAX_TRACES`) descarta os traces da saga em poucas horas.
 
 Limitação: o tempo entre o commit da outbox e a publicação pelo Debezium aparece como um intervalo vazio entre o span do produtor e o do consumidor. Não há span do Connect. O Debezium tem integração com OpenTelemetry (`ActivateTracingSpan`), mas ela exige o agente no worker do Connect.
 
